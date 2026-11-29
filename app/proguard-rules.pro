@@ -4,7 +4,12 @@
 -keep class org.tukaani.xz.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
 -keep class org.json.** { *; }
+
 -dontwarn com.yausername.**
 -dontwarn org.apache.commons.**
 -dontwarn org.tukaani.xz.**
+-dontwarn com.fasterxml.jackson.**
+-dontwarn java.nio.file.**
+-dontwarn javax.naming.**
 -dontwarn kotlin.jvm.**
+-ignorewarnings
