@@ -1,15 +1,15 @@
 package com.rifad.velo
 
 import android.app.Application
-import com.rifad.velo.data.repository.Phase1PreviewRepository
+import com.rifad.velo.data.repository.RealVeloDownloadRepository
 
 class VeloApplication : Application() {
 
-    lateinit var repository: Phase1PreviewRepository
+    lateinit var repository: RealVeloDownloadRepository
         private set
 
     override fun onCreate() {
         super.onCreate()
-        repository = Phase1PreviewRepository()
+        repository = RealVeloDownloadRepository(this)
     }
 }
