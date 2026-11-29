@@ -1,5 +1,7 @@
 package com.rifad.velo.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,28 +30,25 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.SettingsBrightness
+import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,27 +65,175 @@ fun SettingsScreen(
     onAutoClipboardChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF04131C),
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+        // 1. Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Flagship Settings Header
+            Column {
+                Text(
+                    text = "SETTINGS",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Appearance, Engine & App Info",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // 2. Appearance & Display
+        PremiumSectionCard(
+            icon = Icons.Rounded.Palette,
+            iconAccent = MaterialTheme.colorScheme.primary,
+            title = "APPEARANCE & DISPLAY"
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ThemeOptionCard(
+                    title = "AMOLED",
+                    subtitle = "Pure Black",
+                    icon = Icons.Rounded.DarkMode,
+                    swatchColor = Color(0xFF000000),
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    selected = settings.themeMode == AppThemeMode.AMOLED_DARK,
+                    onClick = { onThemeModeChange(AppThemeMode.AMOLED_DARK) },
+                    modifier = Modifier.weight(1f)
+                )
+                ThemeOptionCard(
+                    title = "Light",
+                    subtitle = "Pure White",
+                    icon = Icons.Rounded.LightMode,
+                    swatchColor = Color(0xFFF1F5F9),
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    selected = settings.themeMode == AppThemeMode.LIGHT,
+                    onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
+                    modifier = Modifier.weight(1f)
+                )
+                ThemeOptionCard(
+                    title = "Auto",
+                    subtitle = "System",
+                    icon = Icons.Rounded.SettingsBrightness,
+                    swatchColor = Color(0xFF334155),
+                    accentColor = MaterialTheme.colorScheme.secondary,
+                    selected = settings.themeMode == AppThemeMode.SYSTEM,
+                    onClick = { onThemeModeChange(AppThemeMode.SYSTEM) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            PremiumSwitchRow(
+                icon = Icons.Rounded.AutoAwesome,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                title = "Material You Dynamic Color",
+                subtitle = "Match app accents with system wallpaper",
+                checked = settings.useDynamicColor,
+                onCheckedChange = onDynamicColorChange
+            )
+        }
+        // 3. Download & Engine Preferences
+        PremiumSectionCard(
+            icon = Icons.Rounded.Bolt,
+            iconAccent = MaterialTheme.colorScheme.secondary,
+            title = "DOWNLOAD PREFERENCES"
+        ) {
+            PremiumSwitchRow(
+                icon = Icons.Rounded.Speaker,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                title = "Default Legacy / Low-Bitrate Preset",
+                subtitle = "Pre-select 32kbps MP3 & 144p/240p for speakers & button phones",
+                checked = settings.defaultButtonPhoneMode,
+                onCheckedChange = onDefaultButtonPhoneChange
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            )
+
+            PremiumSwitchRow(
+                icon = Icons.Rounded.Album,
+                iconTint = MaterialTheme.colorScheme.primary,
+                title = "Embed Cover Art & Metadata",
+                subtitle = "Attach thumbnail and title tags to audio files",
+                checked = settings.embedThumbnailCover,
+                onCheckedChange = onEmbedThumbnailChange
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            )
+
+            PremiumSwitchRow(
+                icon = Icons.Rounded.ContentPaste,
+                iconTint = MaterialTheme.colorScheme.primary,
+                title = "Clipboard Link Detection",
+                subtitle = "Detect copied links automatically on Home",
+                checked = settings.autoClipboardDetect,
+                onCheckedChange = onAutoClipboardChange
+            )
+        }
+
+        // 4. Storage & Engine Status
+        PremiumSectionCard(
+            icon = Icons.Rounded.Memory,
+            iconAccent = MaterialTheme.colorScheme.primary,
+            title = "STORAGE & ENGINE"
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderSpecial,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Save Location",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = settings.downloadDirectory,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        // 5. Clean About Velo Card with Clickable GitHub Profile Button
+        val context = LocalContext.current
+
+        PremiumSectionCard(
+            icon = Icons.Rounded.Verified,
+            iconAccent = MaterialTheme.colorScheme.primary,
+            title = "ABOUT VELO"
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -94,278 +241,106 @@ fun SettingsScreen(
             ) {
                 Column {
                     Text(
-                        text = "SETTINGS",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "Engine, Display & Creator Profile",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF00E5FF),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = Color(0xFF0B1C28),
-                    border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f))
-                ) {
-                    Text(
-                        text = "v1.0.0",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF00E5FF),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-            }
-            // 2. Appearance & Visual Theme Selector Cards
-            PremiumSectionCard(
-                icon = Icons.Rounded.Palette,
-                iconAccent = Color(0xFF00E5FF),
-                title = "APPEARANCE & DISPLAY"
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ThemeOptionCard(
-                        title = "AMOLED",
-                        subtitle = "Pure Black",
-                        icon = Icons.Rounded.DarkMode,
-                        swatchColor = Color(0xFF000000),
-                        accentColor = Color(0xFF00E5FF),
-                        selected = settings.themeMode == AppThemeMode.AMOLED_DARK,
-                        onClick = { onThemeModeChange(AppThemeMode.AMOLED_DARK) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ThemeOptionCard(
-                        title = "Light",
-                        subtitle = "Daylight",
-                        icon = Icons.Rounded.LightMode,
-                        swatchColor = Color(0xFFF4F8FB),
-                        accentColor = Color(0xFF0077FF),
-                        selected = settings.themeMode == AppThemeMode.LIGHT,
-                        onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ThemeOptionCard(
-                        title = "Auto",
-                        subtitle = "System",
-                        icon = Icons.Rounded.SettingsBrightness,
-                        swatchColor = Color(0xFF1A2538),
-                        accentColor = Color(0xFF00E676),
-                        selected = settings.themeMode == AppThemeMode.SYSTEM,
-                        onClick = { onThemeModeChange(AppThemeMode.SYSTEM) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = Color(0xFF1F2B40))
-                Spacer(modifier = Modifier.height(12.dp))
-
-                PremiumSwitchRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    iconTint = Color(0xFFFFB300),
-                    title = "Material You Dynamic Color",
-                    subtitle = "Blend accent colors with your wallpaper",
-                    checked = settings.useDynamicColor,
-                    onCheckedChange = onDynamicColorChange
-                )
-            }
-            // 3. Voice & Media Engine Controls
-            PremiumSectionCard(
-                icon = Icons.Rounded.Bolt,
-                iconAccent = Color(0xFF00E676),
-                title = "ENGINE & AUTOMATION"
-            ) {
-                PremiumSwitchRow(
-                    icon = Icons.Rounded.PhoneAndroid,
-                    iconTint = Color(0xFF00E676),
-                    title = "Default Button Phone Mode",
-                    subtitle = "Auto-select 32kbps Mono Voice MP3 (3-5s)",
-                    checked = settings.defaultButtonPhoneMode,
-                    onCheckedChange = onDefaultButtonPhoneChange
-                )
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = Color(0xFF1F2B40)
-                )
-
-                PremiumSwitchRow(
-                    icon = Icons.Rounded.Album,
-                    iconTint = Color(0xFF00E5FF),
-                    title = "Embed HD Cover Art & Tags",
-                    subtitle = "Attach thumbnail, title & channel metadata",
-                    checked = settings.embedThumbnailCover,
-                    onCheckedChange = onEmbedThumbnailChange
-                )
-
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 12.dp),
-                    color = Color(0xFF1F2B40)
-                )
-
-                PremiumSwitchRow(
-                    icon = Icons.Rounded.ContentPaste,
-                    iconTint = Color(0xFFFF4081),
-                    title = "Smart Clipboard Radar",
-                    subtitle = "Auto-detect copied media links on launch",
-                    checked = settings.autoClipboardDetect,
-                    onCheckedChange = onAutoClipboardChange
-                )
-            }
-            // 4. Storage & Core Binary Telemetry Card
-            PremiumSectionCard(
-                icon = Icons.Rounded.Memory,
-                iconAccent = Color(0xFFFFB300),
-                title = "STORAGE & CORE TELEMETRY"
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF080D16),
-                    border = BorderStroke(1.dp, Color(0xFF1E2B42))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFFFB300).copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderSpecial,
-                                contentDescription = null,
-                                tint = Color(0xFFFFB300),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Output Directory",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF8FA3BF)
-                            )
-                            Text(
-                                text = settings.downloadDirectory,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF00E5FF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TelemetryPill(
-                        label = "yt-dlp",
-                        value = "Ready",
-                        accent = Color(0xFF00E676),
-                        modifier = Modifier.weight(1f)
-                    )
-                    TelemetryPill(
-                        label = "Aria2c",
-                        value = "${settings.aria2Connections} Threads",
-                        accent = Color(0xFF00E5FF),
-                        modifier = Modifier.weight(1f)
-                    )
-                    TelemetryPill(
-                        label = "FFmpeg",
-                        value = "32k Turbo",
-                        accent = Color(0xFFFFB300),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            // 5. Clean About Velo Card
-            PremiumSectionCard(
-                icon = Icons.Rounded.Verified,
-                iconAccent = Color(0xFF00E5FF),
-                title = "ABOUT VELO"
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
                         text = "Developer",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF8FA3BF)
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "Rifad Hasan",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF00E5FF)
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    color = Color(0xFF1F2B40)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Clickable GitHub Logo Button
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/rifadhasan3429")
+                            )
+                            context.startActivity(intent)
+                        },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                 ) {
-                    Text(
-                        text = "License",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF8FA3BF)
-                    )
-                    Text(
-                        text = "GPL-3.0 Open-Source",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
-                    )
-                }
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    color = Color(0xFF1F2B40)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Companion Player",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFF8FA3BF)
-                    )
-                    Text(
-                        text = "Rinox Player",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF00E676)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Code,
+                            contentDescription = "GitHub Profile",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "GitHub",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "License",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "GPL-3.0 Open-Source",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Companion Player",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Rinox Player",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
         }
     }
 }
@@ -378,17 +353,17 @@ private fun PremiumSectionCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xFF0D131F),
-        border = BorderStroke(1.dp, Color(0xFF1F2B40))
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(iconAccent.copy(alpha = 0.16f)),
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(iconAccent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -398,16 +373,16 @@ private fun PremiumSectionCard(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.sp,
-                    color = Color(0xFF9FB0C7)
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             content()
         }
     }
@@ -425,23 +400,23 @@ private fun ThemeOptionCard(
 ) {
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) accentColor.copy(alpha = 0.14f) else Color(0xFF080C14),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.background,
         border = BorderStroke(
             width = if (selected) 1.8.dp else 1.dp,
-            color = if (selected) accentColor else Color(0xFF1E293B)
+            color = if (selected) accentColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
         )
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(swatchColor),
                 contentAlignment = Alignment.Center
@@ -450,25 +425,26 @@ private fun ThemeOptionCard(
                     imageVector = if (selected) Icons.Rounded.CheckCircle else icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (selected) accentColor else Color(0xFF7B8FA8),
+                color = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
         }
     }
 }
+
 @Composable
 private fun PremiumSwitchRow(
     icon: ImageVector,
@@ -486,8 +462,8 @@ private fun PremiumSwitchRow(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(iconTint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
@@ -495,7 +471,7 @@ private fun PremiumSwitchRow(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -503,55 +479,16 @@ private fun PremiumSwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8FA3BF)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF00141A),
-                checkedTrackColor = Color(0xFF00E5FF)
-            )
-        )
-    }
-}
-@Composable
-private fun TelemetryPill(
-    label: String,
-    value: String,
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF080D16),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF7B8FA8)
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = accent,
-                maxLines = 1
-            )
-        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
