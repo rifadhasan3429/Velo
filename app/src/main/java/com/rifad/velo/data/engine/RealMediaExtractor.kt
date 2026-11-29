@@ -44,7 +44,7 @@ class RealMediaExtractor(
         val isYouTube = cleanUrl.contains("youtu", ignoreCase = true)
 
         val primaryAttempt = runCatching {
-            runYtDlpJsonDump(cleanUrl, if (isYouTube) "android_vr" else "")
+            runYtDlpJsonDump(cleanUrl, if (isYouTube) "tv_embedded,ios" else "")
         }
         if (primaryAttempt.isSuccess) {
             return@withContext primaryAttempt
@@ -52,7 +52,7 @@ class RealMediaExtractor(
 
         if (isYouTube) {
             val fallbackAttempt = runCatching {
-                runYtDlpJsonDump(cleanUrl, "ios")
+                runYtDlpJsonDump(cleanUrl, "android_vr")
             }
             if (fallbackAttempt.isSuccess) {
                 return@withContext fallbackAttempt
