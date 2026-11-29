@@ -25,13 +25,6 @@ object VeloEngineInitializer {
                 YoutubeDL.getInstance().init(appContext)
                 FFmpeg.getInstance().init(appContext)
                 Aria2c.getInstance().init(appContext)
-                // Keep yt-dlp extractor signatures fresh for YouTube
-                runCatching {
-                    YoutubeDL.getInstance().updateYoutubeDL(
-                        appContext,
-                        YoutubeDL.UpdateChannel.NIGHTLY
-                    )
-                }
                 isInitialized = true
             }
         }
