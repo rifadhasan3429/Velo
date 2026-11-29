@@ -21,18 +21,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,13 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.rifad.velo.domain.model.AudioFormatOption
 import com.rifad.velo.domain.model.MediaCategory
 import com.rifad.velo.domain.model.MediaMetadata
@@ -78,22 +72,22 @@ fun DownloadConfigBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF090E17),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 26.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Cinematic Media Preview Card
+            // 1. Media Info Header
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF0E1524),
-                border = BorderStroke(1.dp, Color(0xFF1F2D45))
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -101,119 +95,111 @@ fun DownloadConfigBottomSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 76.dp, height = 58.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF00E5FF).copy(alpha = 0.25f), Color(0xFF0055FF).copy(alpha = 0.35f))
-                                )
-                            ),
+                            .size(width = 68.dp, height = 52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (metadata.isPlaylist) Icons.Rounded.PlaylistPlay else Icons.Rounded.PlayCircleFilled,
                             contentDescription = null,
-                            tint = Color(0xFF00E5FF),
-                            modifier = Modifier.size(32.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(30.dp)
                         )
                     }
-
                     Spacer(modifier = Modifier.width(12.dp))
-
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFF00E5FF).copy(alpha = 0.16f)
-                            ) {
-                                Text(
-                                    text = metadata.platformName.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF00E5FF),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
                             Text(
-                                text = metadata.durationFormatted,
+                                text = metadata.platformName.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "• ${metadata.durationFormatted}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF00E676)
+                                color = MaterialTheme.colorScheme.secondary
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = metadata.title,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = metadata.uploader,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF8FA3BF),
-                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
-            // 2. Quick Button Phone 32kbps Voice Saver Strip
+            // 2. Legacy Device / Low-Bitrate Preset Toggle (Works for both Audio & Video)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onToggleButtonPhoneMode(!isButtonPhoneMode) },
-                shape = RoundedCornerShape(16.dp),
-                color = if (isButtonPhoneMode) Color(0xFF05261B) else Color(0xFF0E1524),
+                    .clickable {
+                        val nextState = !isButtonPhoneMode
+                        onToggleButtonPhoneMode(nextState)
+                        if (nextState) {
+                            metadata.videoFormats.firstOrNull { it.isButtonPhonePreset }?.let { onSelectVideo(it) }
+                            metadata.audioFormats.firstOrNull { it.bitrateKbps == 32 }?.let { onSelectAudio(it) }
+                        }
+                    },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isButtonPhoneMode) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(
-                    width = if (isButtonPhoneMode) 1.6.dp else 1.dp,
-                    color = if (isButtonPhoneMode) Color(0xFF00E676) else Color(0xFF223047)
+                    width = if (isButtonPhoneMode) 1.5.dp else 1.dp,
+                    color = if (isButtonPhoneMode) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PhoneAndroid,
+                        imageVector = Icons.Rounded.Speaker,
                         contentDescription = null,
-                        tint = if (isButtonPhoneMode) Color(0xFF00E676) else Color(0xFF8FA3BF),
+                        tint = if (isButtonPhoneMode) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Button Phone Mode (32kbps Voice Saver)",
+                            text = "Legacy & Low-Bitrate Mode",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = if (isButtonPhoneMode) Color(0xFF00E676) else Color.White
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Mono 22kHz MP3 • Ultra-fast 3-5s conversion",
+                            text = "Optimized for Bluetooth speakers, car audio & button phones",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF8FA3BF)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Surface(
                         shape = CircleShape,
-                        color = if (isButtonPhoneMode) Color(0xFF00E676) else Color(0xFF1A2436)
+                        color = if (isButtonPhoneMode) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
                     ) {
                         Text(
                             text = if (isButtonPhoneMode) "ON" else "OFF",
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
-                            color = if (isButtonPhoneMode) Color(0xFF001A10) else Color(0xFF8FA3BF),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            fontWeight = FontWeight.Bold,
+                            color = if (isButtonPhoneMode) MaterialTheme.colorScheme.onSecondary
+                            else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
                 }
             }
-            // 3. Custom Pill Category Selector
+            // 3. Category Tabs (Video / Audio / Playlist)
             val tabs = buildList {
                 add(Triple(MediaCategory.VIDEO, "Video", Icons.Rounded.VideoLibrary))
                 add(Triple(MediaCategory.AUDIO, "Audio", Icons.Rounded.Audiotrack))
@@ -225,8 +211,8 @@ fun DownloadConfigBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF0E1524))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -235,39 +221,41 @@ fun DownloadConfigBottomSheet(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onSelectTab(category) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (active) Color(0xFF00E5FF) else Color.Transparent
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Row(
-                            modifier = Modifier.padding(vertical = 10.dp),
+                            modifier = Modifier.padding(vertical = 9.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = if (active) Color(0xFF00141A) else Color(0xFF8FA3BF),
-                                modifier = Modifier.size(17.dp)
+                                tint = if (active) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (active) Color(0xFF00141A) else Color(0xFF9FB0C7),
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
                     }
                 }
             }
-            // 4. Resolution / Bitrate Matrix Grid & Playlist List
+            // 4. Format Grid (Both Video & Audio include Low-Bitrate/Legacy presets)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 310.dp),
+                    .heightIn(max = 290.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
@@ -286,9 +274,7 @@ fun DownloadConfigBottomSheet(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                if (rowOptions.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                                if (rowOptions.size == 1) Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -307,9 +293,7 @@ fun DownloadConfigBottomSheet(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                if (rowOptions.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                                if (rowOptions.size == 1) Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -323,17 +307,12 @@ fun DownloadConfigBottomSheet(
                             ) {
                                 val count = metadata.playlistEntries.count { it.isSelected }
                                 Text(
-                                    text = "$count of ${metadata.playlistEntries.size} items selected",
+                                    text = "$count of ${metadata.playlistEntries.size} selected",
                                     style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF00E5FF)
+                                    fontWeight = FontWeight.Bold
                                 )
                                 TextButton(onClick = { onToggleSelectAllPlaylist(!allSelected) }) {
-                                    Text(
-                                        text = if (allSelected) "Deselect All" else "Select All",
-                                        color = Color(0xFF00E676),
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Text(if (allSelected) "Deselect All" else "Select All")
                                 }
                             }
                         }
@@ -343,38 +322,30 @@ fun DownloadConfigBottomSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onTogglePlaylistEntry(entry.id) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (entry.isSelected) Color(0xFF0D1E2E) else Color(0xFF0E1524),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (entry.isSelected) Color(0xFF00E5FF).copy(alpha = 0.5f) else Color(0xFF1F2B40)
-                                )
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Checkbox(
                                         checked = entry.isSelected,
-                                        onCheckedChange = { onTogglePlaylistEntry(entry.id) },
-                                        colors = CheckboxDefaults.colors(
-                                            checkedColor = Color(0xFF00E5FF),
-                                            checkmarkColor = Color(0xFF00141A)
-                                        )
+                                        onCheckedChange = { onTogglePlaylistEntry(entry.id) }
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "${entry.index}. ${entry.title}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "Duration: ${entry.durationFormatted}",
+                                            text = entry.durationFormatted,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF8FA3BF)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -383,38 +354,31 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             }
-            // 5. Glowing Primary Download Action Button
+            // 5. Primary Download Button
             Button(
                 onClick = onConfirmDownload,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .height(52.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isButtonPhoneMode) Color(0xFF00E676) else Color(0xFF00E5FF),
-                    contentColor = Color(0xFF00141A)
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                Icon(
-                    imageVector = if (isButtonPhoneMode) Icons.Rounded.Bolt else Icons.Rounded.Download,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp)
-                )
+                Icon(imageVector = Icons.Rounded.Download, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 val ctaLabel = when {
                     selectedTab == MediaCategory.PLAYLIST -> {
                         val count = metadata.playlistEntries.count { it.isSelected }
-                        "Download $count Items (${if (isButtonPhoneMode) "32kbps MP3" else "Batch"})"
+                        "Download $count Items"
                     }
-                    isButtonPhoneMode -> "Convert & Save 32kbps Voice MP3"
-                    selectedTab == MediaCategory.AUDIO -> "Download ${selectedAudioFormat?.bitrateKbps ?: 128}kbps ${selectedAudioFormat?.container?.ext?.uppercase() ?: "MP3"}"
-                    else -> "Download ${selectedVideoFormat?.resolutionLabel ?: "1080p"} ${selectedVideoFormat?.fps ?: 60}fps"
+                    selectedTab == MediaCategory.AUDIO ->
+                        "Download ${selectedAudioFormat?.bitrateKbps ?: 128}kbps ${selectedAudioFormat?.container?.ext?.uppercase() ?: "MP3"}"
+                    else ->
+                        "Download ${selectedVideoFormat?.resolutionLabel ?: "1080p"} ${selectedVideoFormat?.container?.ext?.uppercase() ?: "MP4"}"
                 }
-                Text(
-                    text = ctaLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Black
-                )
+                Text(text = ctaLabel, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -426,23 +390,21 @@ private fun VideoGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = if (option.isButtonPhonePreset) Color(0xFF00E676) else Color(0xFF00E5FF)
+    val accent = if (option.isButtonPhonePreset) MaterialTheme.colorScheme.secondary
+    else MaterialTheme.colorScheme.primary
 
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) accent.copy(alpha = 0.16f) else Color(0xFF0E1524),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSelected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (isSelected) 1.8.dp else 1.dp,
-            color = if (isSelected) accent else Color(0xFF1F2B40)
+            color = if (isSelected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
         )
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -451,33 +413,34 @@ private fun VideoGridCard(
                 Text(
                     text = option.resolutionLabel,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Icon(
                     imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     contentDescription = null,
-                    tint = if (isSelected) accent else Color(0xFF4B5D78),
-                    modifier = Modifier.size(18.dp)
+                    tint = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp)
                 )
             }
-
             Text(
-                text = "${option.fps}fps • ${option.container.ext.uppercase()} • ${option.codec}",
+                text = if (option.isButtonPhonePreset) "${option.container.ext.uppercase()} • Legacy/Keypad"
+                else "${option.fps}fps • ${option.container.ext.uppercase()}",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (option.isButtonPhonePreset) Color(0xFF00E676) else Color(0xFF8FA3BF),
+                color = if (option.isButtonPhonePreset) MaterialTheme.colorScheme.secondary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
-
             Text(
                 text = "${String.format("%.1f", option.estimatedSizeMb)} MB",
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 color = accent
             )
         }
     }
 }
+
 @Composable
 private fun AudioGridCard(
     option: AudioFormatOption,
@@ -485,23 +448,21 @@ private fun AudioGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = if (option.isButtonPhoneMode) Color(0xFF00E676) else Color(0xFF00E5FF)
+    val accent = if (option.isButtonPhoneMode) MaterialTheme.colorScheme.secondary
+    else MaterialTheme.colorScheme.primary
 
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) accent.copy(alpha = 0.16f) else Color(0xFF0E1524),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSelected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(
             width = if (isSelected) 1.8.dp else 1.dp,
-            color = if (isSelected) accent else Color(0xFF1F2B40)
+            color = if (isSelected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
         )
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -510,31 +471,29 @@ private fun AudioGridCard(
                 Text(
                     text = if (option.bitrateKbps >= 1000) "FLAC" else "${option.bitrateKbps}kbps",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Icon(
                     imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     contentDescription = null,
-                    tint = if (isSelected) accent else Color(0xFF4B5D78),
-                    modifier = Modifier.size(18.dp)
+                    tint = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp)
                 )
             }
-
             Text(
-                text = if (option.isButtonPhoneMode) "Keypad Voice" else option.container.ext.uppercase(),
+                text = if (option.isButtonPhoneMode) "Speaker / Keypad" else option.container.ext.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (option.isButtonPhoneMode) Color(0xFF00E676) else Color(0xFF8FA3BF),
+                color = if (option.isButtonPhoneMode) MaterialTheme.colorScheme.secondary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
-
             Text(
                 text = "${String.format("%.1f", option.estimatedSizeMb)} MB",
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
+                fontWeight = FontWeight.Bold,
                 color = accent
             )
         }
     }
 }
-// End of DownloadConfigBottomSheet.kt - Flagship Matrix UI
