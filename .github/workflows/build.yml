@@ -29,17 +29,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Velo APK
+      - name: Build Split 64-bit & 32-bit Velo APKs
         run: |
           gradle assembleDebug --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk Velo-v1.0.0-alpha1.apk
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk Velo-v1.0.0-arm64-v8a.apk
+          cp app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk Velo-v1.0.0-armeabi-v7a.apk
 
-      - name: Create GitHub Release with Direct APK
+      - name: Publish Direct Split APKs to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh release delete v1.0.0 --yes || true
+          git push origin :refs/tags/v1.0.0 || true
           gh release delete v1.0.0-alpha1 --yes || true
           git push origin :refs/tags/v1.0.0-alpha1 || true
-          gh release create v1.0.0-alpha1 Velo-v1.0.0-alpha1.apk \
-            --title "Velo v1.0.0-alpha1" \
-            --notes "Direct APK build for Velo (Phase 1 UI & Preview Engine)"
+          gh release create v1.0.0 Velo-v1.0.0-arm64-v8a.apk Velo-v1.0.0-armeabi-v7a.apk \
+            --title "Velo v1.0.0" \
+            --notes "Lightweight Split Builds: Download arm64-v8a (64-bit) or armeabi-v7a (32-bit)"
