@@ -29,21 +29,17 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug & Release Unsigned APK
+      - name: Build Velo APK
         run: |
           gradle assembleDebug --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk Velo-v1.0.0-alpha1.apk
 
-      - name: Publish Direct APK to GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0-alpha1' }}
-          name: "Velo ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0-alpha1' }}"
-          body: |
-            ### Velo - Universal Media Downloader & Converter
-            - **Pitch-Black AMOLED UI** & Material 3 Design
-            - **Button Phone Mode (32kbps Voice Saver)** UI & Preview Pipeline
-            - Video (144p 3GP/AVI to 8K 120fps) & Audio (16kbps to FLAC) Selector
-            - Direct `.apk` binary (No ZIP extraction needed!)
-          files: Velo-v1.0.0-alpha1.apk
-          prerelease: true
+      - name: Create GitHub Release with Direct APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v1.0.0-alpha1 --yes || true
+          git push origin :refs/tags/v1.0.0-alpha1 || true
+          gh release create v1.0.0-alpha1 Velo-v1.0.0-alpha1.apk \
+            --title "Velo v1.0.0-alpha1" \
+            --notes "Direct APK build for Velo (Phase 1 UI & Preview Engine)"
