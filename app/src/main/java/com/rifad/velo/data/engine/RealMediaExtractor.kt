@@ -35,9 +35,8 @@ class RealMediaExtractor(
 
         val isYouTube = cleanUrl.contains("youtu", ignoreCase = true)
 
-        // Single ultra-fast pass using multi-client list in one command (2-3s instead of 20s loop)
         val primaryAttempt = runCatching {
-            runYtDlpJsonDump(cleanUrl, if (isYouTube) "android_vr,ios,tv_embedded,mweb" else "")
+            runYtDlpJsonDump(cleanUrl, if (isYouTube) "android_vr,ios,tv_embedded" else "")
         }
         if (primaryAttempt.isSuccess) {
             return@withContext primaryAttempt
@@ -180,7 +179,7 @@ class RealMediaExtractor(
 
         results.add(
             VideoFormatOption(
-                formatId = "bestvideo[height<=144]+bestaudio/best[height<=144]/worst",
+                formatId = "vid_144",
                 resolutionLabel = "144p",
                 height = 144,
                 fps = 24,
@@ -192,7 +191,7 @@ class RealMediaExtractor(
         )
         results.add(
             VideoFormatOption(
-                formatId = "bestvideo[height<=240]+bestaudio/best[height<=240]/worst",
+                formatId = "vid_240",
                 resolutionLabel = "240p",
                 height = 240,
                 fps = 24,
@@ -225,7 +224,7 @@ class RealMediaExtractor(
 
             results.add(
                 VideoFormatOption(
-                    formatId = "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
+                    formatId = "vid_$h",
                     resolutionLabel = label,
                     height = h,
                     fps = fps,
@@ -244,14 +243,14 @@ class RealMediaExtractor(
         fun calcMb(kbps: Int): Double = ((kbps * 1000.0 / 8.0) * safeDuration) / (1024.0 * 1024.0)
 
         return listOf(
-            AudioFormatOption("bestaudio/best", 32, "32kbps • Speaker & Keypad", AudioContainer.MP3, calcMb(32), isButtonPhoneMode = true),
-            AudioFormatOption("bestaudio/best", 24, "24kbps • Low-Bitrate Voice", AudioContainer.MP3, calcMb(24), isButtonPhoneMode = true),
-            AudioFormatOption("bestaudio/best", 16, "16kbps • Ultra Data Saver", AudioContainer.MP3, calcMb(16), isButtonPhoneMode = true),
-            AudioFormatOption("bestaudio/best", 64, "64kbps • Clear Voice", AudioContainer.MP3, calcMb(64)),
-            AudioFormatOption("bestaudio/best", 128, "128kbps • Standard MP3", AudioContainer.MP3, calcMb(128)),
-            AudioFormatOption("bestaudio/best", 192, "192kbps • High AAC", AudioContainer.M4A, calcMb(192)),
-            AudioFormatOption("bestaudio/best", 320, "320kbps • Extreme MP3", AudioContainer.MP3, calcMb(320)),
-            AudioFormatOption("bestaudio/best", 1411, "Lossless • Studio FLAC", AudioContainer.FLAC, calcMb(950))
+            AudioFormatOption("aud_32", 32, "32kbps • Speaker & Keypad", AudioContainer.MP3, calcMb(32), isButtonPhoneMode = true),
+            AudioFormatOption("aud_24", 24, "24kbps • Low-Bitrate Voice", AudioContainer.MP3, calcMb(24), isButtonPhoneMode = true),
+            AudioFormatOption("aud_16", 16, "16kbps • Ultra Data Saver", AudioContainer.MP3, calcMb(16), isButtonPhoneMode = true),
+            AudioFormatOption("aud_64", 64, "64kbps • Clear Voice", AudioContainer.MP3, calcMb(64)),
+            AudioFormatOption("aud_128", 128, "128kbps • Standard MP3", AudioContainer.MP3, calcMb(128)),
+            AudioFormatOption("aud_192", 192, "192kbps • High AAC", AudioContainer.M4A, calcMb(192)),
+            AudioFormatOption("aud_320", 320, "320kbps • Extreme MP3", AudioContainer.MP3, calcMb(320)),
+            AudioFormatOption("aud_flac", 1411, "Lossless • Studio FLAC", AudioContainer.FLAC, calcMb(950))
         )
     }
 
