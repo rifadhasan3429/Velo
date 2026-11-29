@@ -148,11 +148,14 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                 onPauseTask = viewModel::pauseTask,
                 onResumeTask = viewModel::resumeTask,
                 onCancelTask = viewModel::cancelTask,
+                onCancelMultipleTasks = viewModel::cancelMultipleTasks,
                 onRemoveCompleted = viewModel::removeCompletedTask,
+                onRemoveMultipleCompleted = viewModel::removeMultipleCompletedTasks,
+                onRenameCompleted = viewModel::renameCompletedTask,
                 onPlayMedia = { task ->
                     Toast.makeText(
                         context,
-                        if (task.isVideo) "Rinox Player launcher ready in Phase 6!"
+                        if (task.isVideo) "Opening ${task.title}..."
                         else "Playing ${task.title}",
                         Toast.LENGTH_SHORT
                     ).show()
