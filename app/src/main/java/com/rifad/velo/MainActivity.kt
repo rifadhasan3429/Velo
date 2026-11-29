@@ -46,19 +46,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Enable true full-screen edge-to-edge
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
 
-        // Request highest available display refresh rate (90Hz / 120Hz / 144Hz)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val modes = windowManager.defaultDisplay.supportedModes
-            val highestMode = modes.maxByOrNull { it.refreshRate }
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+            val highestMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
             if (highestMode != null) {
                 val params: WindowManager.LayoutParams = window.attributes
                 params.preferredDisplayModeId = highestMode.modeId
+                params.preferredRefreshRate = highestMode.refreshRate
                 window.attributes = params
             }
         }
