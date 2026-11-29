@@ -9,6 +9,7 @@ import com.rifad.velo.domain.model.DownloadRequest
 import com.rifad.velo.domain.model.DownloadStatus
 import com.rifad.velo.domain.model.DownloadTask
 import com.rifad.velo.domain.model.MediaMetadata
+import com.rifad.velo.domain.model.VideoCodecPreference
 import com.rifad.velo.domain.repository.ConverterRepository
 import com.rifad.velo.domain.repository.DownloadManagerRepository
 import com.rifad.velo.domain.repository.MediaExtractorRepository
@@ -53,10 +54,13 @@ class RealVeloDownloadRepository(
     }
     override suspend fun enqueueDownload(request: DownloadRequest) {
         val badge = when {
-            request.isButtonPhoneMode -> "${request.selectedAudioFormat?.bitrateKbps ?: 32}kbps MP3 • Legacy/Speaker"
-            request.selectedAudioFormat != null -> "${request.selectedAudioFormat.bitrateKbps}kbps ${request.selectedAudioFormat.container.ext.uppercase()}"
-            request.selectedVideoFormat != null -> "${request.selectedVideoFormat.resolutionLabel} ${request.selectedVideoFormat.container.ext.uppercase()}"
-            else -> "MP4"
+            request.isButtonPhoneMode -> "${request.selectedAudioFormat?.bitrateKbps ?: 32}kbps ${request.customAudioContainer.label} • Legacy"
+            request.selectedAudioFormat != null -> "${request.selectedAudioFormat.bitrateKbps}kbps ${request.customAudioContainer.label}"
+            request.selectedVideoFormat != null -> {
+                val codecTag = if (request.customVideoCodec != VideoCodecPreference.AUTO) " • ${request.customVideoCodec.name}" else ""
+                "${request.selectedVideoFormat.resolutionLabel}$codecTag • ${request.customVideoContainer.label}"
+            }
+            else -> request.customVideoContainer.label
         }
 
         val isVideo = request.selectedVideoFormat != null && !request.isButtonPhoneMode
@@ -92,11 +96,12 @@ class RealVeloDownloadRepository(
         val baseDir = getVeloOutputDirectory(request.playlistFolderName)
         val safeTitle = sanitizeFileName(request.title)
 
-        // 1. Instant 0.1s download if directStreamUrl was cached during fetch!
-        val cachedDirectUrl = if (isVideo) {
+        val cachedDirectUrl = if (isVideo && request.customVideoCodec == VideoCodecPreference.AUTO) {
             request.selectedVideoFormat?.directStreamUrl
-        } else {
+        } else if (!isVideo) {
             request.selectedAudioFormat?.directStreamUrl
+        } else {
+            null
         }
 
         if (!cachedDirectUrl.isNullOrBlank()) {
@@ -116,7 +121,6 @@ class RealVeloDownloadRepository(
             }
         }
 
-        // 2. Fallback to yt-dlp engine (e.g. for 1080p/4K separate video+audio merge or playlists)
         val initRes = VeloEngineInitializer.ensureInitialized(context)
         if (initRes.isFailure) {
             markTaskFailed(request.id, "Engine init failed")
@@ -125,7 +129,7 @@ class RealVeloDownloadRepository(
         }
 
         val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
-        val clientList = if (isYouTube) listOf("android_vr", "ios", "default") else listOf("default")
+        val clientList = if (isYouTube) listOf("tv_embedded", "ios", "default") else listOf("default")
 
         var lastErr = "Stream unavailable"
         for (client in clientList) {
@@ -151,13 +155,9 @@ class RealVeloDownloadRepository(
         safeTitle: String,
         isVideo: Boolean
     ): File {
-        val targetExt = if (isVideo) {
-            request.selectedVideoFormat?.container?.ext ?: "mp4"
-        } else {
-            request.selectedAudioFormat?.container?.ext ?: "mp3"
-        }
+        val targetExt = if (isVideo) request.customVideoContainer.ext else request.customAudioContainer.ext
         val finalOutFile = File(outputDir, "$safeTitle.$targetExt")
-        val needsTranscode = !isVideo || targetExt == "3gp" || targetExt == "avi"
+        val needsTranscode = !isVideo || targetExt != "mp4"
         val downloadTarget = if (needsTranscode) {
             File(context.cacheDir, "${safeTitle}_${System.currentTimeMillis()}.tmp")
         } else {
@@ -225,7 +225,7 @@ class RealVeloDownloadRepository(
                         it.copy(
                             status = DownloadStatus.CONVERTING_FFMPEG,
                             progress = 0.92f,
-                            speedText = "Converting...",
+                            speedText = "Converting to ${targetExt.uppercase()}...",
                             downloadedSizeText = "92%"
                         )
                     } else it
@@ -236,29 +236,65 @@ class RealVeloDownloadRepository(
             val ffmpegBin = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
 
             val cmd = if (!isVideo) {
-                val bitrate = request.selectedAudioFormat?.bitrateKbps ?: 128
-                if (request.isButtonPhoneMode || bitrate <= 32) {
-                    listOf(ffmpegBin.absolutePath, "-y", "-i", downloadTarget.absolutePath, "-vn", "-ac", "1", "-ar", "22050", "-b:a", "${bitrate}k", finalOutFile.absolutePath)
-                } else if (targetExt == "flac") {
-                    listOf(ffmpegBin.absolutePath, "-y", "-i", downloadTarget.absolutePath, "-vn", finalOutFile.absolutePath)
-                } else {
-                    listOf(ffmpegBin.absolutePath, "-y", "-i", downloadTarget.absolutePath, "-vn", "-b:a", "${bitrate}k", finalOutFile.absolutePath)
-                }
+                buildAudioFfmpegCmd(
+                    ffmpegPath = ffmpegBin.absolutePath,
+                    inputPath = downloadTarget.absolutePath,
+                    outputPath = finalOutFile.absolutePath,
+                    ext = targetExt,
+                    bitrateKbps = request.selectedAudioFormat?.bitrateKbps ?: 128,
+                    isLegacy = request.isButtonPhoneMode
+                )
             } else {
-                // 144p 3GP or 240p AVI legacy conversion
-                val scale = if (targetExt == "3gp") "scale=176:144" else "scale=320:240"
-                listOf(ffmpegBin.absolutePath, "-y", "-i", downloadTarget.absolutePath, "-vf", scale, "-r", "24", "-b:v", "150k", "-ac", "1", "-ar", "22050", "-b:a", "32k", finalOutFile.absolutePath)
+                buildVideoFfmpegCmd(
+                    ffmpegPath = ffmpegBin.absolutePath,
+                    inputPath = downloadTarget.absolutePath,
+                    outputPath = finalOutFile.absolutePath,
+                    ext = targetExt
+                )
             }
 
             val exit = ProcessBuilder(cmd).redirectErrorStream(true).start().waitFor()
             downloadTarget.delete()
             if (exit != 0 || !finalOutFile.exists()) {
-                throw IllegalStateException("FFmpeg conversion failed")
+                throw IllegalStateException("FFmpeg conversion to $targetExt failed")
             }
         }
 
         return finalOutFile
     }
+    private fun buildAudioFfmpegCmd(
+        ffmpegPath: String,
+        inputPath: String,
+        outputPath: String,
+        ext: String,
+        bitrateKbps: Int,
+        isLegacy: Boolean
+    ): List<String> {
+        if (isLegacy || bitrateKbps <= 32) {
+            return listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "22050", "-b:a", "${bitrateKbps}k", outputPath)
+        }
+        return when (ext.lowercase()) {
+            "flac", "wav", "alac" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", outputPath)
+            "opus", "ogg" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-c:a", "libopus", "-b:a", "${bitrateKbps}k", outputPath)
+            "m4a", "aac" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-c:a", "aac", "-b:a", "${bitrateKbps}k", outputPath)
+            else -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-b:a", "${bitrateKbps}k", outputPath)
+        }
+    }
+
+    private fun buildVideoFfmpegCmd(
+        ffmpegPath: String,
+        inputPath: String,
+        outputPath: String,
+        ext: String
+    ): List<String> {
+        return when (ext.lowercase()) {
+            "3gp" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vf", "scale=176:144", "-r", "24", "-b:v", "150k", "-ac", "1", "-ar", "22050", "-b:a", "32k", outputPath)
+            "avi" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vf", "scale=320:240", "-r", "24", "-b:v", "300k", "-ac", "1", "-ar", "22050", "-b:a", "64k", outputPath)
+            "mkv", "mov", "flv" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-c", "copy", outputPath)
+            else -> listOf(ffmpegPath, "-y", "-i", inputPath, outputPath)
+        }
+    }
+
     private fun runYtDlpDirect(
         request: DownloadRequest,
         outputDir: File,
@@ -283,19 +319,34 @@ class RealVeloDownloadRepository(
 
             if (isVideo) {
                 val vid = request.selectedVideoFormat
-                val h = vid?.height ?: 720
-                val formatExpr = "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
-                val targetExt = vid?.container?.ext ?: "mp4"
+                val h = vid?.height ?: 1080
+                val codecPref = request.customVideoCodec
+                val targetExt = request.customVideoContainer.ext
+
+                if (codecPref.ytdlpSort.isNotBlank()) {
+                    addOption("-S", codecPref.ytdlpSort)
+                }
+
+                val formatExpr = if (h <= 240) {
+                    "bestvideo[height<=$h]+bestaudio/best[height<=$h]/worst"
+                } else {
+                    "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
+                }
                 addOption("-f", formatExpr)
-                addOption("--merge-output-format", targetExt)
+
+                if (targetExt in listOf("mp4", "mkv", "webm")) {
+                    addOption("--merge-output-format", targetExt)
+                } else {
+                    addOption("--recode-video", targetExt)
+                }
             } else {
                 val aud = request.selectedAudioFormat
                 val bitrate = aud?.bitrateKbps ?: 128
-                val ext = aud?.container?.ext ?: "mp3"
+                val ext = request.customAudioContainer.ext
                 addOption("-f", "bestaudio/best")
                 addOption("-x")
                 addOption("--audio-format", ext)
-                if (ext != "flac" && ext != "wav") {
+                if (ext !in listOf("flac", "wav", "alac")) {
                     addOption("--audio-quality", "${bitrate}K")
                 }
                 if (request.isButtonPhoneMode || bitrate <= 32) {
@@ -333,7 +384,6 @@ class RealVeloDownloadRepository(
             ?.filter { it.name.startsWith(safeTitle) }
             ?.maxByOrNull { it.lastModified() }
     }
-
     private fun markTaskCompleted(
         initialTask: DownloadTask,
         outputFile: File?,
