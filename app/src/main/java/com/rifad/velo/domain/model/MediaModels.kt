@@ -4,20 +4,32 @@ enum class MediaCategory {
     VIDEO, AUDIO, PLAYLIST
 }
 
+enum class VideoCodecPreference(val id: String, val label: String, val ytdlpSort: String) {
+    AUTO("auto", "Auto (Best)", ""),
+    AV1("av1", "AV1 (8K/4K)", "vcodec:av01"),
+    VP9("vp9", "VP9 (4K HDR)", "vcodec:vp9"),
+    H264("h264", "H.264 (AVC)", "vcodec:h264")
+}
+
 enum class VideoContainer(val ext: String, val label: String) {
     MP4("mp4", "MP4"),
     MKV("mkv", "MKV"),
     WEBM("webm", "WEBM"),
-    THREE_GP("3gp", "3GP (Button Phone)"),
-    AVI("avi", "AVI (Legacy Player)")
+    AVI("avi", "AVI"),
+    THREE_GP("3gp", "3GP"),
+    MOV("mov", "MOV"),
+    FLV("flv", "FLV")
 }
 
 enum class AudioContainer(val ext: String, val label: String) {
     MP3("mp3", "MP3"),
-    M4A("m4a", "M4A / AAC"),
+    M4A("m4a", "M4A"),
     OPUS("opus", "OPUS"),
+    OGG("ogg", "OGG"),
     WAV("wav", "WAV"),
-    FLAC("flac", "FLAC (Lossless)")
+    FLAC("flac", "FLAC"),
+    ALAC("alac", "ALAC"),
+    AAC("aac", "AAC")
 }
 
 data class VideoFormatOption(
