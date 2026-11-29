@@ -1,11 +1,14 @@
-name: Build Velo APK
+name: Build & Release Velo APK
 
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -26,11 +29,21 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build Debug & Release Unsigned APK
+        run: |
+          gradle assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk Velo-v1.0.0-alpha1.apk
 
-      - name: Upload Velo Debug APK
-        uses: actions/upload-artifact@v4
+      - name: Publish Direct APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: Velo-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0-alpha1' }}
+          name: "Velo ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0-alpha1' }}"
+          body: |
+            ### Velo - Universal Media Downloader & Converter
+            - **Pitch-Black AMOLED UI** & Material 3 Design
+            - **Button Phone Mode (32kbps Voice Saver)** UI & Preview Pipeline
+            - Video (144p 3GP/AVI to 8K 120fps) & Audio (16kbps to FLAC) Selector
+            - Direct `.apk` binary (No ZIP extraction needed!)
+          files: Velo-v1.0.0-alpha1.apk
+          prerelease: true
