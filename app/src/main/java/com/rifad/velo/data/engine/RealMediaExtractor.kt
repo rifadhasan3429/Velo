@@ -28,7 +28,6 @@ class RealMediaExtractor(
             return@withContext Result.failure(IllegalArgumentException("Please enter a valid media URL."))
         }
 
-        // 1. Ultra-fast Native Kotlin extraction (1-2s) for Facebook, Instagram, TikTok without Python
         if (directSocialExtractor.isSocialDirectSupported(cleanUrl)) {
             val fastSocial = directSocialExtractor.extractFast(cleanUrl)
             if (fastSocial.isSuccess) {
@@ -44,9 +43,8 @@ class RealMediaExtractor(
 
         val isYouTube = cleanUrl.contains("youtu", ignoreCase = true)
 
-        // 2. Fast single-pass yt-dlp with skip=dash,hls for 2-3s YouTube metadata + direct stream caching
         val primaryAttempt = runCatching {
-            runYtDlpJsonDump(cleanUrl, if (isYouTube) "android_vr;skip=dash,hls" else "")
+            runYtDlpJsonDump(cleanUrl, if (isYouTube) "android_vr" else "")
         }
         if (primaryAttempt.isSuccess) {
             return@withContext primaryAttempt
@@ -69,7 +67,7 @@ class RealMediaExtractor(
                 ?: IllegalStateException("Unable to extract media metadata.")
         )
     }
-    private fun runYtDlpJsonDump(url: String, playerArgs: String): MediaMetadata {
+    private fun runYtDlpJsonDump(url: String, playerClient: String): MediaMetadata {
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-single-json")
             addOption("--ignore-no-formats-error")
@@ -82,8 +80,8 @@ class RealMediaExtractor(
             val cookieFile = File(context.filesDir, "cookies.txt")
             if (cookieFile.exists() && cookieFile.length() > 0L) {
                 addOption("--cookies", cookieFile.absolutePath)
-            } else if (playerArgs.isNotBlank()) {
-                addOption("--extractor-args", "youtube:player_client=$playerArgs")
+            } else if (playerClient.isNotBlank()) {
+                addOption("--extractor-args", "youtube:player_client=$playerClient")
             }
         }
 
@@ -163,7 +161,7 @@ class RealMediaExtractor(
 
     private fun buildVideoOptions(formats: JSONArray?, durationSec: Long): List<VideoFormatOption> {
         val safeDuration = if (durationSec > 0) durationSec else 180L
-        val detectedHeights = mutableMapOf<Int, Triple<Int, Double, String?>>() // height -> (fps, sizeMb, directMuxedUrl)
+        val detectedHeights = mutableMapOf<Int, Triple<Int, Double, String?>>()
         var lowestMuxedUrl: String? = null
 
         if (formats != null) {
