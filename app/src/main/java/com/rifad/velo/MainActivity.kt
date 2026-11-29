@@ -1,5 +1,7 @@
 package com.rifad.velo
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -7,8 +9,10 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -35,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rifad.velo.service.VeloDownloadService
 import com.rifad.velo.ui.VeloViewModel
 import com.rifad.velo.ui.components.DownloadConfigBottomSheet
 import com.rifad.velo.ui.screens.DownloadsScreen
@@ -83,6 +89,34 @@ fun VeloMainApp(viewModel: VeloViewModel) {
     val completedTasks by viewModel.completedTasks.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedNavIndex by remember { mutableIntStateOf(0) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        val perms = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+            }
+        }
+        if (perms.isNotEmpty()) {
+            permissionLauncher.launch(perms.toTypedArray())
+        }
+    }
+
+    LaunchedEffect(activeTasks.size) {
+        if (activeTasks.isNotEmpty()) {
+            runCatching { VeloDownloadService.start(context) }
+        }
+    }
 
     LaunchedEffect(uiState.statusBannerMessage) {
         val msg = uiState.statusBannerMessage
