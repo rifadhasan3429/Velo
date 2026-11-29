@@ -1,0 +1,2 @@
+-keep class com.rifad.velo.** { *; }
+-dontwarn kotlin.jvm.**
