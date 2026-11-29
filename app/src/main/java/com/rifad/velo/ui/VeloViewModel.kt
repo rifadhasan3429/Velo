@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class VeloUiState(
     val urlInput: String = "",
@@ -157,6 +158,7 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val batchRequests = chosen.map { entry ->
                     DownloadRequest(
+                        id = UUID.randomUUID().toString(),
                         sourceUrl = entry.url,
                         title = entry.title,
                         uploader = meta.uploader,
@@ -178,6 +180,7 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } else {
                 val singleRequest = DownloadRequest(
+                    id = UUID.randomUUID().toString(),
                     sourceUrl = meta.sourceUrl,
                     title = meta.title,
                     uploader = meta.uploader,
