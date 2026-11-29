@@ -1,4 +1,10 @@
 -keep class com.rifad.velo.** { *; }
 -keep class com.yausername.** { *; }
+-keep class org.apache.commons.** { *; }
+-keep class org.tukaani.xz.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-keep class org.json.** { *; }
 -dontwarn com.yausername.**
+-dontwarn org.apache.commons.**
+-dontwarn org.tukaani.xz.**
 -dontwarn kotlin.jvm.**
