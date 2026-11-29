@@ -1,8 +1,12 @@
 package com.rifad.velo
 
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +18,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -28,8 +33,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rifad.velo.ui.VeloViewModel
 import com.rifad.velo.ui.components.DownloadConfigBottomSheet
@@ -40,7 +45,24 @@ import com.rifad.velo.ui.theme.VeloTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+
+        // Enable true full-screen edge-to-edge
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
+
+        // Request highest available display refresh rate (90Hz / 120Hz / 144Hz)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val modes = windowManager.defaultDisplay.supportedModes
+            val highestMode = modes.maxByOrNull { it.refreshRate }
+            if (highestMode != null) {
+                val params: WindowManager.LayoutParams = window.attributes
+                params.preferredDisplayModeId = highestMode.modeId
+                window.attributes = params
+            }
+        }
+
         setContent {
             val viewModel: VeloViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
@@ -54,7 +76,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
 @Composable
 fun VeloMainApp(viewModel: VeloViewModel) {
     val context = LocalContext.current
@@ -71,11 +92,16 @@ fun VeloMainApp(viewModel: VeloViewModel) {
             viewModel.clearBannerMessage()
         }
     }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF070B12)) {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 3.dp
+            ) {
                 NavigationBarItem(
                     selected = selectedNavIndex == 0,
                     onClick = { selectedNavIndex = 0 },
@@ -113,7 +139,6 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                 recentDownloads = completedTasks,
                 onUrlChanged = viewModel::onUrlChanged,
                 onClearUrl = viewModel::clearUrl,
-                onToggleButtonPhoneMode = viewModel::toggleButtonPhoneMode,
                 onFetchClick = viewModel::fetchMediaInfo,
                 onQuickPlayRecent = { selectedNavIndex = 1 },
                 modifier = Modifier.padding(innerPadding)
