@@ -67,10 +67,10 @@ class RealVeloDownloadRepository(
             isVideo = isVideo,
             isButtonPhoneMode = request.isButtonPhoneMode,
             status = DownloadStatus.FETCHING,
-            progress = 0.02f,
-            speedText = "Starting...",
+            progress = 0.01f,
+            speedText = "Connecting...",
             etaText = "--:--",
-            downloadedSizeText = "Preparing..."
+            downloadedSizeText = "0%"
         )
 
         _activeTasks.update { listOf(initialTask) + it }
@@ -88,7 +88,7 @@ class RealVeloDownloadRepository(
     ) {
         val initRes = VeloEngineInitializer.ensureInitialized(context)
         if (initRes.isFailure) {
-            markTaskFailed(request.id, "Engine init failed: ${initRes.exceptionOrNull()?.message}")
+            markTaskFailed(request.id, "Engine init failed")
             return
         }
 
@@ -97,12 +97,12 @@ class RealVeloDownloadRepository(
         val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
 
         val primaryAttempt = runCatching {
-            runYtDlpWithAria2(
+            runYtDlpDirect(
                 request = request,
                 outputDir = baseDir,
                 safeTitle = safeTitle,
                 isVideo = isVideo,
-                playerClients = if (isYouTube) "android_vr,ios,tv_embedded,mweb" else ""
+                playerClients = if (isYouTube) "android_vr,ios,tv_embedded" else ""
             )
         }
 
@@ -112,9 +112,8 @@ class RealVeloDownloadRepository(
             return
         }
 
-        // Fallback pass with default client
         val fallbackAttempt = runCatching {
-            runYtDlpWithAria2(
+            runYtDlpDirect(
                 request = request,
                 outputDir = baseDir,
                 safeTitle = safeTitle,
@@ -133,7 +132,7 @@ class RealVeloDownloadRepository(
         }
         runningJobs.remove(request.id)
     }
-    private fun runYtDlpWithAria2(
+    private fun runYtDlpDirect(
         request: DownloadRequest,
         outputDir: File,
         safeTitle: String,
@@ -146,9 +145,8 @@ class RealVeloDownloadRepository(
             addOption("--no-playlist")
             addOption("--no-check-certificates")
             addOption("--no-mtime")
-            addOption("--add-metadata")
-            addOption("--downloader", "aria2c")
-            addOption("--downloader-args", "aria2c:-x 16 -s 16 -k 1M --file-allocation=none")
+            addOption("--concurrent-fragments", "8")
+            addOption("--retries", "3")
 
             val cookieFile = File(context.filesDir, "cookies.txt")
             if (cookieFile.exists() && cookieFile.length() > 0L) {
@@ -180,30 +178,31 @@ class RealVeloDownloadRepository(
                 }
                 if (request.isButtonPhoneMode || bitrate <= 32) {
                     addOption("--postprocessor-args", "ffmpeg:-ac 1 -ar 22050")
-                } else if (ext == "mp3" || ext == "m4a") {
-                    addOption("--embed-thumbnail")
                 }
             }
         }
 
         YoutubeDL.getInstance().execute(ytdlRequest, request.id) { progress, etaInSeconds, line ->
-            val fraction = (progress / 100f).coerceIn(0f, 0.99f)
+            if (progress < 0f) return@execute
+
+            val clampedPercent = progress.coerceIn(0f, 100f)
+            val fraction = (clampedPercent / 100f).coerceIn(0.01f, 0.99f)
             val speedParsed = extractSpeedFromLine(line)
             val etaFormatted = if (etaInSeconds > 0) {
                 String.format(Locale.US, "%02d:%02d", etaInSeconds / 60, etaInSeconds % 60)
             } else {
-                "00:02"
+                "00:01"
             }
 
             _activeTasks.update { list ->
                 list.map { task ->
-                    if (task.id == request.id) {
+                    if (task.id == request.id && task.status != DownloadStatus.PAUSED) {
                         task.copy(
-                            status = if (progress >= 99f) DownloadStatus.CONVERTING_FFMPEG else DownloadStatus.DOWNLOADING,
+                            status = if (clampedPercent >= 99f) DownloadStatus.CONVERTING_FFMPEG else DownloadStatus.DOWNLOADING,
                             progress = fraction,
                             speedText = speedParsed,
                             etaText = etaFormatted,
-                            downloadedSizeText = "${progress.toInt()}% completed"
+                            downloadedSizeText = "${clampedPercent.toInt()}%"
                         )
                     } else task
                 }
@@ -251,14 +250,22 @@ class RealVeloDownloadRepository(
     }
 
     private fun markTaskFailed(taskId: String, reason: String) {
+        val cleanReason = reason
+            .replace("\n", " ")
+            .replace("ERROR:", "")
+            .trim()
+            .take(55)
+            .ifBlank { "Stream unavailable" }
+
         _activeTasks.update { list ->
             list.map {
                 if (it.id == taskId) {
                     it.copy(
                         status = DownloadStatus.FAILED,
+                        progress = 0f,
                         speedText = "Failed",
-                        downloadedSizeText = reason.take(48),
-                        errorMessage = reason
+                        downloadedSizeText = cleanReason,
+                        errorMessage = cleanReason
                     )
                 } else it
             }
@@ -270,12 +277,13 @@ class RealVeloDownloadRepository(
     }
 
     override suspend fun pauseDownload(taskId: String) {
-        YoutubeDL.getInstance().destroyProcessById(taskId)
+        runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
         runningJobs[taskId]?.cancel()
         _activeTasks.update { list ->
             list.map { if (it.id == taskId) it.copy(status = DownloadStatus.PAUSED, speedText = "Paused") else it }
         }
     }
+
     override suspend fun resumeDownload(taskId: String) {
         _activeTasks.update { list ->
             list.map { if (it.id == taskId) it.copy(status = DownloadStatus.DOWNLOADING, speedText = "Resuming...") else it }
@@ -283,7 +291,7 @@ class RealVeloDownloadRepository(
     }
 
     override suspend fun cancelDownload(taskId: String) {
-        YoutubeDL.getInstance().destroyProcessById(taskId)
+        runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
         runningJobs[taskId]?.cancel()
         runningJobs.remove(taskId)
         _activeTasks.update { list -> list.filterNot { it.id == taskId } }
@@ -345,6 +353,6 @@ class RealVeloDownloadRepository(
 
     private fun extractSpeedFromLine(line: String): String {
         val regex = Regex("([0-9.]+\\s*[KMG]i?B/s)")
-        return regex.find(line)?.groupValues?.getOrNull(1) ?: "Aria2c 16x"
+        return regex.find(line)?.groupValues?.getOrNull(1) ?: "Fast Stream"
     }
 }
