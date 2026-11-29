@@ -1,17 +1,19 @@
 package com.rifad.velo.domain.model
 
+import java.util.UUID
+
 enum class DownloadStatus {
     QUEUED,
     FETCHING,
     DOWNLOADING,
+    PAUSED,
     CONVERTING_FFMPEG,
     COMPLETED,
-    FAILED,
-    PAUSED
+    FAILED
 }
 
 data class DownloadRequest(
-    val id: String,
+    val id: String = UUID.randomUUID().toString(),
     val sourceUrl: String,
     val title: String,
     val uploader: String,
@@ -19,6 +21,9 @@ data class DownloadRequest(
     val category: MediaCategory,
     val selectedVideoFormat: VideoFormatOption? = null,
     val selectedAudioFormat: AudioFormatOption? = null,
+    val customVideoContainer: VideoContainer = VideoContainer.MP4,
+    val customVideoCodec: VideoCodecPreference = VideoCodecPreference.AUTO,
+    val customAudioContainer: AudioContainer = AudioContainer.MP3,
     val isButtonPhoneMode: Boolean = false,
     val playlistFolderName: String? = null
 )
@@ -28,15 +33,14 @@ data class DownloadTask(
     val title: String,
     val uploader: String,
     val thumbnailUrl: String,
-    val formatBadge: String, // e.g., "32kbps MP3 • Button Phone", "1080p 60fps MP4"
+    val formatBadge: String,
     val isVideo: Boolean,
     val isButtonPhoneMode: Boolean,
-    val status: DownloadStatus,
-    val progress: Float, // 0.0f to 1.0f
-    val speedText: String, // e.g., "4.2 MB/s"
-    val etaText: String, // e.g., "00:04"
-    val downloadedSizeText: String, // e.g., "11.4 MB"
+    val status: DownloadStatus = DownloadStatus.QUEUED,
+    val progress: Float = 0f,
+    val speedText: String = "0 KB/s",
+    val etaText: String = "--:--",
+    val downloadedSizeText: String = "0 MB",
     val outputFilePath: String? = null,
-    val errorMessage: String? = null,
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val errorMessage: String? = null
 )
