@@ -12,7 +12,6 @@ import com.rifad.velo.domain.model.MediaMetadata
 import com.rifad.velo.domain.repository.ConverterRepository
 import com.rifad.velo.domain.repository.DownloadManagerRepository
 import com.rifad.velo.domain.repository.MediaExtractorRepository
-import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CoroutineScope
@@ -263,7 +262,6 @@ class RealVeloDownloadRepository(
             list.map { if (it.id == taskId) it.copy(status = DownloadStatus.PAUSED, speedText = "Paused") else it }
         }
     }
-
     override suspend fun resumeDownload(taskId: String) {
         _activeTasks.update { list ->
             list.map { if (it.id == taskId) it.copy(status = DownloadStatus.DOWNLOADING, speedText = "Resuming...") else it }
@@ -291,7 +289,10 @@ class RealVeloDownloadRepository(
     ): Result<String> = withContext(Dispatchers.IO) {
         VeloEngineInitializer.ensureInitialized(context)
         runCatching {
-            val cmd = arrayOf(
+            val nativeDir = context.applicationInfo.nativeLibraryDir
+            val ffmpegBin = File(nativeDir, "libffmpeg.so")
+            val process = ProcessBuilder(
+                ffmpegBin.absolutePath,
                 "-y",
                 "-i", inputPath,
                 "-vn",
@@ -300,8 +301,9 @@ class RealVeloDownloadRepository(
                 "-b:a", "32k",
                 "-f", "mp3",
                 outputPath
-            )
-            FFmpeg.getInstance().execute(cmd)
+            ).redirectErrorStream(true).start()
+            val exitCode = process.waitFor()
+            if (exitCode != 0) throw IllegalStateException("FFmpeg exited with code $exitCode")
             outputPath
         }
     }
