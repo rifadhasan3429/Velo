@@ -24,10 +24,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-
+import java.util.regex.Pattern
 class RealVeloDownloadRepository(
     private val context: Context
 ) : MediaExtractorRepository, DownloadManagerRepository, ConverterRepository {
@@ -48,6 +52,7 @@ class RealVeloDownloadRepository(
     ): Result<MediaMetadata> {
         return extractor.extract(url)
     }
+
     override suspend fun enqueueDownload(request: DownloadRequest) {
         val badge = when {
             request.isButtonPhoneMode -> "${request.selectedAudioFormat?.bitrateKbps ?: 32}kbps MP3 • Legacy/Speaker"
@@ -67,7 +72,7 @@ class RealVeloDownloadRepository(
             isVideo = isVideo,
             isButtonPhoneMode = request.isButtonPhoneMode,
             status = DownloadStatus.FETCHING,
-            progress = 0.01f,
+            progress = 0.02f,
             speedText = "Connecting...",
             etaText = "--:--",
             downloadedSizeText = "0%"
@@ -80,7 +85,6 @@ class RealVeloDownloadRepository(
         }
         runningJobs[request.id] = job
     }
-
     private suspend fun executeRealDownload(
         request: DownloadRequest,
         initialTask: DownloadTask,
@@ -96,48 +100,54 @@ class RealVeloDownloadRepository(
         val safeTitle = sanitizeFileName(request.title)
         val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
 
-        val primaryAttempt = runCatching {
-            runYtDlpDirect(
-                request = request,
-                outputDir = baseDir,
-                safeTitle = safeTitle,
-                isVideo = isVideo,
-                playerClients = if (isYouTube) "android_vr,ios,tv_embedded" else ""
-            )
-        }
-
-        if (primaryAttempt.isSuccess) {
-            markTaskCompleted(initialTask, primaryAttempt.getOrNull(), baseDir, safeTitle, isVideo)
-            runningJobs.remove(request.id)
-            return
-        }
-
-        val fallbackAttempt = runCatching {
-            runYtDlpDirect(
-                request = request,
-                outputDir = baseDir,
-                safeTitle = safeTitle,
-                isVideo = isVideo,
-                playerClients = "default"
-            )
-        }
-
-        if (fallbackAttempt.isSuccess) {
-            markTaskCompleted(initialTask, fallbackAttempt.getOrNull(), baseDir, safeTitle, isVideo)
+        val clientList = if (isYouTube) {
+            listOf("android_vr", "ios", "tv_embedded", "mweb", "default")
         } else {
-            val err = fallbackAttempt.exceptionOrNull()?.message
-                ?: primaryAttempt.exceptionOrNull()?.message
-                ?: "Download failed"
-            markTaskFailed(request.id, err)
+            listOf("default")
         }
+
+        var lastErr = "Stream blocked"
+        for (client in clientList) {
+            val attempt = runCatching {
+                runYtDlpDirect(
+                    request = request,
+                    outputDir = baseDir,
+                    safeTitle = safeTitle,
+                    isVideo = isVideo,
+                    playerClient = client
+                )
+            }
+            if (attempt.isSuccess) {
+                markTaskCompleted(initialTask, attempt.getOrNull(), baseDir, safeTitle, isVideo)
+                runningJobs.remove(request.id)
+                return
+            } else {
+                lastErr = attempt.exceptionOrNull()?.message ?: lastErr
+            }
+        }
+
+        // Emergency Direct Piped Stream + FFmpeg fallback for YouTube
+        if (isYouTube) {
+            val pipedAttempt = runCatching {
+                downloadViaPipedFallback(request, baseDir, safeTitle, isVideo)
+            }
+            if (pipedAttempt.isSuccess) {
+                markTaskCompleted(initialTask, pipedAttempt.getOrNull(), baseDir, safeTitle, isVideo)
+                runningJobs.remove(request.id)
+                return
+            }
+        }
+
+        markTaskFailed(request.id, lastErr)
         runningJobs.remove(request.id)
     }
+
     private fun runYtDlpDirect(
         request: DownloadRequest,
         outputDir: File,
         safeTitle: String,
         isVideo: Boolean,
-        playerClients: String
+        playerClient: String
     ): File? {
         val outputTemplate = File(outputDir, "$safeTitle.%(ext)s").absolutePath
         val ytdlRequest = YoutubeDLRequest(request.sourceUrl).apply {
@@ -146,23 +156,18 @@ class RealVeloDownloadRepository(
             addOption("--no-check-certificates")
             addOption("--no-mtime")
             addOption("--concurrent-fragments", "8")
-            addOption("--retries", "3")
 
             val cookieFile = File(context.filesDir, "cookies.txt")
             if (cookieFile.exists() && cookieFile.length() > 0L) {
                 addOption("--cookies", cookieFile.absolutePath)
-            } else if (playerClients.isNotBlank() && playerClients != "default") {
-                addOption("--extractor-args", "youtube:player_client=$playerClients")
+            } else if (playerClient.isNotBlank() && playerClient != "default") {
+                addOption("--extractor-args", "youtube:player_client=$playerClient")
             }
 
             if (isVideo) {
                 val vid = request.selectedVideoFormat
-                val h = vid?.height ?: 1080
-                val formatExpr = if (h <= 240) {
-                    "bestvideo[height<=$h]+bestaudio/best[height<=$h]/worst"
-                } else {
-                    "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
-                }
+                val h = vid?.height ?: 720
+                val formatExpr = "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
                 val targetExt = vid?.container?.ext ?: "mp4"
                 addOption("-f", formatExpr)
                 addOption("--merge-output-format", targetExt)
@@ -186,7 +191,7 @@ class RealVeloDownloadRepository(
             if (progress < 0f) return@execute
 
             val clampedPercent = progress.coerceIn(0f, 100f)
-            val fraction = (clampedPercent / 100f).coerceIn(0.01f, 0.99f)
+            val fraction = (clampedPercent / 100f).coerceIn(0.02f, 0.99f)
             val speedParsed = extractSpeedFromLine(line)
             val etaFormatted = if (etaInSeconds > 0) {
                 String.format(Locale.US, "%02d:%02d", etaInSeconds / 60, etaInSeconds % 60)
@@ -213,6 +218,106 @@ class RealVeloDownloadRepository(
             ?.filter { it.name.startsWith(safeTitle) }
             ?.maxByOrNull { it.lastModified() }
     }
+    private fun downloadViaPipedFallback(
+        request: DownloadRequest,
+        outputDir: File,
+        safeTitle: String,
+        isVideo: Boolean
+    ): File {
+        val matcher = Pattern.compile("(?:youtu\\.be/|youtube\\.com/(?:watch\\?v=|embed/|v/|shorts/))([a-zA-Z0-9_-]{11})")
+            .matcher(request.sourceUrl)
+        val videoId = if (matcher.find()) matcher.group(1) else throw IllegalArgumentException("Invalid ID")
+
+        val instances = listOf(
+            "https://pipedapi.kavin.rocks",
+            "https://pipedapi.adminforge.de",
+            "https://api.piped.private.coffee"
+        )
+
+        var streamUrl: String? = null
+        for (inst in instances) {
+            val res = runCatching {
+                val conn = (URL("$inst/streams/$videoId").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                }
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                if (isVideo) {
+                    val vids = json.optJSONArray("videoStreams")
+                    var chosen: String? = null
+                    if (vids != null) {
+                        for (i in 0 until vids.length()) {
+                            val obj = vids.optJSONObject(i) ?: continue
+                            if (!obj.optBoolean("videoOnly", true)) {
+                                chosen = obj.optString("url")
+                                break
+                            }
+                        }
+                    }
+                    chosen
+                } else {
+                    val auds = json.optJSONArray("audioStreams")
+                    auds?.optJSONObject(0)?.optString("url")
+                }
+            }.getOrNull()
+
+            if (!res.isNullOrBlank()) {
+                streamUrl = res
+                break
+            }
+        }
+
+        val finalUrl = streamUrl ?: throw IllegalStateException("YouTube blocked stream extraction")
+        val tempFile = File(context.cacheDir, "${safeTitle}_temp.m4a")
+        val targetExt = if (isVideo) (request.selectedVideoFormat?.container?.ext ?: "mp4") else (request.selectedAudioFormat?.container?.ext ?: "mp3")
+        val outFile = File(outputDir, "$safeTitle.$targetExt")
+
+        val conn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 15000
+        }
+        val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
+        var downloaded = 0L
+
+        conn.inputStream.use { input ->
+            FileOutputStream(if (isVideo) outFile else tempFile).use { output ->
+                val buf = ByteArray(16384)
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                    output.write(buf, 0, read)
+                    downloaded += read
+                    val pct = ((downloaded * 100) / totalBytes).toInt().coerceIn(5, 95)
+                    _activeTasks.update { list ->
+                        list.map {
+                            if (it.id == request.id) {
+                                it.copy(
+                                    status = DownloadStatus.DOWNLOADING,
+                                    progress = pct / 100f,
+                                    speedText = "Direct Stream",
+                                    downloadedSizeText = "$pct%"
+                                )
+                            } else it
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!isVideo) {
+            val bitrate = request.selectedAudioFormat?.bitrateKbps ?: 128
+            val ffmpegBin = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+            val args = if (request.isButtonPhoneMode || bitrate <= 32) {
+                listOf(ffmpegBin.absolutePath, "-y", "-i", tempFile.absolutePath, "-vn", "-ac", "1", "-ar", "22050", "-b:a", "${bitrate}k", outFile.absolutePath)
+            } else {
+                listOf(ffmpegBin.absolutePath, "-y", "-i", tempFile.absolutePath, "-vn", "-b:a", "${bitrate}k", outFile.absolutePath)
+            }
+            ProcessBuilder(args).redirectErrorStream(true).start().waitFor()
+            tempFile.delete()
+        }
+
+        return outFile
+    }
+
     private fun markTaskCompleted(
         initialTask: DownloadTask,
         outputFile: File?,
@@ -228,12 +333,7 @@ class RealVeloDownloadRepository(
         }
 
         if (resolvedFile.exists()) {
-            MediaScannerConnection.scanFile(
-                context,
-                arrayOf(resolvedFile.absolutePath),
-                null,
-                null
-            )
+            MediaScannerConnection.scanFile(context, arrayOf(resolvedFile.absolutePath), null, null)
         }
 
         val completed = initialTask.copy(
@@ -250,23 +350,11 @@ class RealVeloDownloadRepository(
     }
 
     private fun markTaskFailed(taskId: String, reason: String) {
-        val cleanReason = reason
-            .replace("\n", " ")
-            .replace("ERROR:", "")
-            .trim()
-            .take(55)
-            .ifBlank { "Stream unavailable" }
-
+        val cleanReason = reason.replace("\n", " ").replace("ERROR:", "").trim().take(55).ifBlank { "Stream unavailable" }
         _activeTasks.update { list ->
             list.map {
                 if (it.id == taskId) {
-                    it.copy(
-                        status = DownloadStatus.FAILED,
-                        progress = 0f,
-                        speedText = "Failed",
-                        downloadedSizeText = cleanReason,
-                        errorMessage = cleanReason
-                    )
+                    it.copy(status = DownloadStatus.FAILED, progress = 0f, speedText = "Failed", downloadedSizeText = cleanReason, errorMessage = cleanReason)
                 } else it
             }
         }
@@ -305,25 +393,12 @@ class RealVeloDownloadRepository(
         _completedTasks.update { list -> list.filterNot { it.id == taskId } }
     }
 
-    override suspend fun convertToButtonPhoneVoice(
-        inputPath: String,
-        outputPath: String
-    ): Result<String> = withContext(Dispatchers.IO) {
+    override suspend fun convertToButtonPhoneVoice(inputPath: String, outputPath: String): Result<String> = withContext(Dispatchers.IO) {
         VeloEngineInitializer.ensureInitialized(context)
         runCatching {
-            val nativeDir = context.applicationInfo.nativeLibraryDir
-            val ffmpegBin = File(nativeDir, "libffmpeg.so")
-            val process = ProcessBuilder(
-                ffmpegBin.absolutePath,
-                "-y",
-                "-i", inputPath,
-                "-vn",
-                "-ac", "1",
-                "-ar", "22050",
-                "-b:a", "32k",
-                "-f", "mp3",
-                outputPath
-            ).redirectErrorStream(true).start()
+            val ffmpegBin = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+            val process = ProcessBuilder(ffmpegBin.absolutePath, "-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "22050", "-b:a", "32k", "-f", "mp3", outputPath)
+                .redirectErrorStream(true).start()
             val exitCode = process.waitFor()
             if (exitCode != 0) throw IllegalStateException("FFmpeg exited with code $exitCode")
             outputPath
@@ -332,22 +407,13 @@ class RealVeloDownloadRepository(
 
     private fun getVeloOutputDirectory(subFolder: String?): File {
         val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val veloDir = if (!subFolder.isNullOrBlank()) {
-            File(File(downloadsRoot, "Velo"), sanitizeFileName(subFolder))
-        } else {
-            File(downloadsRoot, "Velo")
-        }
-        if (!veloDir.exists()) {
-            veloDir.mkdirs()
-        }
+        val veloDir = if (!subFolder.isNullOrBlank()) File(File(downloadsRoot, "Velo"), sanitizeFileName(subFolder)) else File(downloadsRoot, "Velo")
+        if (!veloDir.exists()) veloDir.mkdirs()
         return veloDir
     }
 
     private fun sanitizeFileName(raw: String): String {
-        return raw.trim()
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            .replace(Regex("\\s+"), " ")
-            .take(65)
+        return raw.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").take(65)
             .ifBlank { "Velo_Media_${System.currentTimeMillis()}" }
     }
 
