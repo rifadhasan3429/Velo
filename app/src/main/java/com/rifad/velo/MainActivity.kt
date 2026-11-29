@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rifad.velo.ui.VeloViewModel
@@ -74,7 +75,7 @@ fun VeloMainApp(viewModel: VeloViewModel) {
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = Color(0xFF070B12)) {
                 NavigationBarItem(
                     selected = selectedNavIndex == 0,
                     onClick = { selectedNavIndex = 0 },
@@ -109,10 +110,12 @@ fun VeloMainApp(viewModel: VeloViewModel) {
         when (selectedNavIndex) {
             0 -> HomeScreen(
                 uiState = uiState,
+                recentDownloads = completedTasks,
                 onUrlChanged = viewModel::onUrlChanged,
                 onClearUrl = viewModel::clearUrl,
                 onToggleButtonPhoneMode = viewModel::toggleButtonPhoneMode,
                 onFetchClick = viewModel::fetchMediaInfo,
+                onQuickPlayRecent = { selectedNavIndex = 1 },
                 modifier = Modifier.padding(innerPadding)
             )
             1 -> DownloadsScreen(
