@@ -15,10 +15,6 @@ object VeloEngineInitializer {
     @Volatile
     private var isInitialized = false
 
-    /**
-     * Initializes yt-dlp, FFmpeg, and Aria2c lazily on IO thread
-     * so app cold-start stays fast and low-RAM on 2GB devices.
-     */
     suspend fun ensureInitialized(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
         if (isInitialized) return@withContext Result.success(Unit)
 
@@ -29,6 +25,13 @@ object VeloEngineInitializer {
                 YoutubeDL.getInstance().init(appContext)
                 FFmpeg.getInstance().init(appContext)
                 Aria2c.getInstance().init(appContext)
+                // Keep yt-dlp extractor signatures fresh for YouTube
+                runCatching {
+                    YoutubeDL.getInstance().updateYoutubeDL(
+                        appContext,
+                        YoutubeDL.UpdateChannel.NIGHTLY
+                    )
+                }
                 isInitialized = true
             }
         }
