@@ -6,11 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.rifad.velo.VeloApplication
 import com.rifad.velo.domain.model.AppSettings
 import com.rifad.velo.domain.model.AppThemeMode
+import com.rifad.velo.domain.model.AudioContainer
 import com.rifad.velo.domain.model.AudioFormatOption
 import com.rifad.velo.domain.model.DownloadRequest
 import com.rifad.velo.domain.model.DownloadTask
 import com.rifad.velo.domain.model.MediaCategory
 import com.rifad.velo.domain.model.MediaMetadata
+import com.rifad.velo.domain.model.VideoCodecPreference
+import com.rifad.velo.domain.model.VideoContainer
 import com.rifad.velo.domain.model.VideoFormatOption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +31,9 @@ data class VeloUiState(
     val selectedTab: MediaCategory = MediaCategory.VIDEO,
     val selectedVideoFormat: VideoFormatOption? = null,
     val selectedAudioFormat: AudioFormatOption? = null,
+    val selectedVideoContainer: VideoContainer = VideoContainer.MP4,
+    val selectedVideoCodec: VideoCodecPreference = VideoCodecPreference.AUTO,
+    val selectedAudioContainer: AudioContainer = AudioContainer.MP3,
     val settings: AppSettings = AppSettings(),
     val statusBannerMessage: String? = null
 )
@@ -52,7 +58,6 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleButtonPhoneMode(enabled: Boolean) {
         _uiState.update { state ->
             val meta = state.fetchedMetadata
-            val nextTab = if (enabled && meta != null && !meta.isPlaylist) MediaCategory.AUDIO else state.selectedTab
             val nextAudio = if (enabled) {
                 meta?.audioFormats?.firstOrNull { it.bitrateKbps == 32 } ?: state.selectedAudioFormat
             } else {
@@ -60,8 +65,9 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(
                 isButtonPhoneMode = enabled,
-                selectedTab = nextTab,
-                selectedAudioFormat = nextAudio
+                selectedAudioFormat = nextAudio,
+                selectedAudioContainer = if (enabled) AudioContainer.MP3 else state.selectedAudioContainer,
+                selectedVideoContainer = if (enabled) VideoContainer.THREE_GP else state.selectedVideoContainer
             )
         }
     }
@@ -101,7 +107,10 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
                         fetchedMetadata = metadata,
                         selectedTab = defaultTab,
                         selectedVideoFormat = defaultVideo,
-                        selectedAudioFormat = defaultAudio
+                        selectedAudioFormat = defaultAudio,
+                        selectedVideoContainer = defaultVideo?.container ?: VideoContainer.MP4,
+                        selectedVideoCodec = VideoCodecPreference.AUTO,
+                        selectedAudioContainer = defaultAudio?.container ?: AudioContainer.MP3
                     )
                 }
             }.onFailure { err ->
@@ -120,11 +129,33 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectVideoFormat(format: VideoFormatOption) {
-        _uiState.update { it.copy(selectedVideoFormat = format) }
+        _uiState.update {
+            it.copy(
+                selectedVideoFormat = format,
+                selectedVideoContainer = format.container
+            )
+        }
+    }
+
+    fun selectVideoContainer(container: VideoContainer) {
+        _uiState.update { it.copy(selectedVideoContainer = container) }
+    }
+
+    fun selectVideoCodec(codec: VideoCodecPreference) {
+        _uiState.update { it.copy(selectedVideoCodec = codec) }
     }
 
     fun selectAudioFormat(format: AudioFormatOption) {
-        _uiState.update { it.copy(selectedAudioFormat = format) }
+        _uiState.update {
+            it.copy(
+                selectedAudioFormat = format,
+                selectedAudioContainer = if (format.bitrateKbps >= 1000) AudioContainer.FLAC else it.selectedAudioContainer
+            )
+        }
+    }
+
+    fun selectAudioContainer(container: AudioContainer) {
+        _uiState.update { it.copy(selectedAudioContainer = container) }
     }
 
     fun togglePlaylistItemSelection(entryId: String) {
@@ -166,6 +197,9 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
                         category = if (state.isButtonPhoneMode) MediaCategory.AUDIO else MediaCategory.VIDEO,
                         selectedVideoFormat = if (state.isButtonPhoneMode) null else state.selectedVideoFormat,
                         selectedAudioFormat = if (state.isButtonPhoneMode) state.selectedAudioFormat else null,
+                        customVideoContainer = state.selectedVideoContainer,
+                        customVideoCodec = state.selectedVideoCodec,
+                        customAudioContainer = state.selectedAudioContainer,
                         isButtonPhoneMode = state.isButtonPhoneMode,
                         playlistFolderName = meta.title
                     )
@@ -188,6 +222,9 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
                     category = state.selectedTab,
                     selectedVideoFormat = if (state.selectedTab == MediaCategory.VIDEO) state.selectedVideoFormat else null,
                     selectedAudioFormat = if (state.selectedTab == MediaCategory.AUDIO) state.selectedAudioFormat else null,
+                    customVideoContainer = state.selectedVideoContainer,
+                    customVideoCodec = state.selectedVideoCodec,
+                    customAudioContainer = state.selectedAudioContainer,
                     isButtonPhoneMode = state.isButtonPhoneMode
                 )
                 repo.enqueueDownload(singleRequest)
