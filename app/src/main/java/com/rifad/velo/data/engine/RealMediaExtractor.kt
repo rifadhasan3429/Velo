@@ -21,13 +21,6 @@ class RealMediaExtractor(
     private val context: Context,
     private val pipedFallback: PipedFallbackExtractor = PipedFallbackExtractor()
 ) {
-    private val playerClientChain = listOf(
-        "android_vr",
-        "ios",
-        "tv_embedded",
-        "mweb"
-    )
-
     suspend fun extract(url: String): Result<MediaMetadata> = withContext(Dispatchers.IO) {
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) {
@@ -41,44 +34,47 @@ class RealMediaExtractor(
         }
 
         val isYouTube = cleanUrl.contains("youtu", ignoreCase = true)
-        var lastError: Throwable? = null
 
-        val clientsToTry = if (isYouTube) playerClientChain else listOf("")
-
-        for (client in clientsToTry) {
-            val attempt = runCatching {
-                runYtDlpJsonDump(cleanUrl, client)
-            }
-            if (attempt.isSuccess) {
-                return@withContext attempt
-            } else {
-                lastError = attempt.exceptionOrNull()
-            }
+        // Single ultra-fast pass using multi-client list in one command (2-3s instead of 20s loop)
+        val primaryAttempt = runCatching {
+            runYtDlpJsonDump(cleanUrl, if (isYouTube) "android_vr,ios,tv_embedded,mweb" else "")
+        }
+        if (primaryAttempt.isSuccess) {
+            return@withContext primaryAttempt
         }
 
         if (isYouTube) {
+            val fallbackAttempt = runCatching {
+                runYtDlpJsonDump(cleanUrl, "default")
+            }
+            if (fallbackAttempt.isSuccess) {
+                return@withContext fallbackAttempt
+            }
+
             val emergency = pipedFallback.fetchFromPiped(cleanUrl)
             if (emergency.isSuccess) return@withContext emergency
         }
 
         Result.failure(
-            lastError ?: IllegalStateException("Unable to extract media metadata. Check link or network.")
+            primaryAttempt.exceptionOrNull()
+                ?: IllegalStateException("Unable to extract media metadata.")
         )
     }
-    private fun runYtDlpJsonDump(url: String, playerClient: String): MediaMetadata {
+    private fun runYtDlpJsonDump(url: String, playerClients: String): MediaMetadata {
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-single-json")
+            addOption("--ignore-no-formats-error")
             addOption("--no-warnings")
             addOption("--skip-download")
             addOption("--no-check-certificates")
             addOption("--flat-playlist")
-            addOption("--socket-timeout", "10")
+            addOption("--socket-timeout", "8")
 
             val cookieFile = File(context.filesDir, "cookies.txt")
             if (cookieFile.exists() && cookieFile.length() > 0L) {
                 addOption("--cookies", cookieFile.absolutePath)
-            } else if (playerClient.isNotBlank()) {
-                addOption("--extractor-args", "youtube:player_client=$playerClient")
+            } else if (playerClients.isNotBlank() && playerClients != "default") {
+                addOption("--extractor-args", "youtube:player_client=$playerClients")
             }
         }
 
@@ -184,7 +180,7 @@ class RealMediaExtractor(
 
         results.add(
             VideoFormatOption(
-                formatId = "bestvideo[height<=144]+bestaudio/worst",
+                formatId = "bestvideo[height<=144]+bestaudio/best[height<=144]/worst",
                 resolutionLabel = "144p",
                 height = 144,
                 fps = 24,
@@ -196,7 +192,7 @@ class RealMediaExtractor(
         )
         results.add(
             VideoFormatOption(
-                formatId = "bestvideo[height<=240]+bestaudio/worst",
+                formatId = "bestvideo[height<=240]+bestaudio/best[height<=240]/worst",
                 resolutionLabel = "240p",
                 height = 240,
                 fps = 24,
@@ -206,7 +202,7 @@ class RealMediaExtractor(
                 isButtonPhonePreset = true
             )
         )
-        val standardResolutions = listOf(360, 480, 720, 1080, 1440, 2160, 4320)
+
         val availableHeights = if (detectedHeights.isNotEmpty()) {
             detectedHeights.keys.sorted()
         } else {
@@ -229,7 +225,7 @@ class RealMediaExtractor(
 
             results.add(
                 VideoFormatOption(
-                    formatId = "bestvideo[height<=$h]+bestaudio/best[height<=$h]",
+                    formatId = "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
                     resolutionLabel = label,
                     height = h,
                     fps = fps,
@@ -239,22 +235,6 @@ class RealMediaExtractor(
                     isButtonPhonePreset = false
                 )
             )
-        }
-
-        if (results.size <= 2) {
-            for (h in standardResolutions.take(4)) {
-                results.add(
-                    VideoFormatOption(
-                        formatId = "bestvideo[height<=$h]+bestaudio/best[height<=$h]",
-                        resolutionLabel = "${h}p",
-                        height = h,
-                        fps = 30,
-                        codec = "H.264",
-                        container = VideoContainer.MP4,
-                        estimatedSizeMb = estimateVideoMb(h, safeDuration)
-                    )
-                )
-            }
         }
 
         return results.distinctBy { it.resolutionLabel }
