@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,9 +47,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rifad.velo.domain.model.AudioContainer
 import com.rifad.velo.domain.model.AudioFormatOption
 import com.rifad.velo.domain.model.MediaCategory
 import com.rifad.velo.domain.model.MediaMetadata
+import com.rifad.velo.domain.model.VideoCodecPreference
+import com.rifad.velo.domain.model.VideoContainer
 import com.rifad.velo.domain.model.VideoFormatOption
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,10 +62,16 @@ fun DownloadConfigBottomSheet(
     selectedTab: MediaCategory,
     selectedVideoFormat: VideoFormatOption?,
     selectedAudioFormat: AudioFormatOption?,
+    selectedVideoContainer: VideoContainer,
+    selectedVideoCodec: VideoCodecPreference,
+    selectedAudioContainer: AudioContainer,
     onToggleButtonPhoneMode: (Boolean) -> Unit,
     onSelectTab: (MediaCategory) -> Unit,
     onSelectVideo: (VideoFormatOption) -> Unit,
+    onSelectVideoContainer: (VideoContainer) -> Unit,
+    onSelectVideoCodec: (VideoCodecPreference) -> Unit,
     onSelectAudio: (AudioFormatOption) -> Unit,
+    onSelectAudioContainer: (AudioContainer) -> Unit,
     onTogglePlaylistEntry: (String) -> Unit,
     onToggleSelectAllPlaylist: (Boolean) -> Unit,
     onConfirmDownload: () -> Unit,
@@ -78,25 +88,25 @@ fun DownloadConfigBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Media Info Header
+            // 1. Media Header
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(15.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 68.dp, height = 52.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(width = 62.dp, height = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -104,10 +114,10 @@ fun DownloadConfigBottomSheet(
                             imageVector = if (metadata.isPlaylist) Icons.Rounded.PlaylistPlay else Icons.Rounded.PlayCircleFilled,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(28.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -137,7 +147,7 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             }
-            // 2. Legacy Device / Low-Bitrate Preset Toggle (Works for both Audio & Video)
+            // 2. Legacy / Low-Bitrate Preset Toggle
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -149,7 +159,7 @@ fun DownloadConfigBottomSheet(
                             metadata.audioFormats.firstOrNull { it.bitrateKbps == 32 }?.let { onSelectAudio(it) }
                         }
                     },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(13.dp),
                 color = if (isButtonPhoneMode) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                 else MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(
@@ -159,7 +169,7 @@ fun DownloadConfigBottomSheet(
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -167,9 +177,9 @@ fun DownloadConfigBottomSheet(
                         contentDescription = null,
                         tint = if (isButtonPhoneMode) MaterialTheme.colorScheme.secondary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Legacy & Low-Bitrate Mode",
@@ -178,7 +188,7 @@ fun DownloadConfigBottomSheet(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Optimized for Bluetooth speakers, car audio & button phones",
+                            text = "Bluetooth speakers, car audio & button phones",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -194,12 +204,13 @@ fun DownloadConfigBottomSheet(
                             fontWeight = FontWeight.Bold,
                             color = if (isButtonPhoneMode) MaterialTheme.colorScheme.onSecondary
                             else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
-            // 3. Category Tabs (Video / Audio / Playlist)
+
+            // 3. Category Tabs
             val tabs = buildList {
                 add(Triple(MediaCategory.VIDEO, "Video", Icons.Rounded.VideoLibrary))
                 add(Triple(MediaCategory.AUDIO, "Audio", Icons.Rounded.Audiotrack))
@@ -211,7 +222,7 @@ fun DownloadConfigBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -221,13 +232,13 @@ fun DownloadConfigBottomSheet(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(9.dp))
                             .clickable { onSelectTab(category) },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(9.dp),
                         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Row(
-                            modifier = Modifier.padding(vertical = 9.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -251,11 +262,58 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             }
-            // 4. Format Grid (Both Video & Audio include Low-Bitrate/Legacy presets)
+            // 4. All-Format Container & Codec Selectors (Seal-style Pro Strip)
+            if (selectedTab == MediaCategory.VIDEO) {
+                // Video Codec Chips: Auto, AV1, VP9, H.264
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(VideoCodecPreference.entries) { codec ->
+                        val active = selectedVideoCodec == codec
+                        FilterChipPill(
+                            label = codec.label,
+                            selected = active,
+                            onClick = { onSelectVideoCodec(codec) }
+                        )
+                    }
+                }
+                // Video Container Chips: MP4, MKV, WEBM, AVI, 3GP, MOV, FLV
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(VideoContainer.entries) { container ->
+                        val active = selectedVideoContainer == container
+                        FilterChipPill(
+                            label = container.label,
+                            selected = active,
+                            onClick = { onSelectVideoContainer(container) }
+                        )
+                    }
+                }
+            } else if (selectedTab == MediaCategory.AUDIO) {
+                // Audio Container Chips: MP3, M4A, OPUS, OGG, WAV, FLAC, ALAC, AAC
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(AudioContainer.entries) { container ->
+                        val active = selectedAudioContainer == container
+                        FilterChipPill(
+                            label = container.label,
+                            selected = active,
+                            onClick = { onSelectAudioContainer(container) }
+                        )
+                    }
+                }
+            }
+
+            // 5. Resolution / Bitrate Grid
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 290.dp),
+                    .heightIn(max = 240.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
@@ -269,6 +327,8 @@ fun DownloadConfigBottomSheet(
                                 rowOptions.forEach { option ->
                                     VideoGridCard(
                                         option = option,
+                                        selectedContainer = selectedVideoContainer,
+                                        selectedCodec = selectedVideoCodec,
                                         isSelected = selectedVideoFormat?.formatId == option.formatId,
                                         onClick = { onSelectVideo(option) },
                                         modifier = Modifier.weight(1f)
@@ -288,6 +348,7 @@ fun DownloadConfigBottomSheet(
                                 rowOptions.forEach { option ->
                                     AudioGridCard(
                                         option = option,
+                                        selectedContainer = selectedAudioContainer,
                                         isSelected = selectedAudioFormat?.formatId == option.formatId,
                                         onClick = { onSelectAudio(option) },
                                         modifier = Modifier.weight(1f)
@@ -297,6 +358,7 @@ fun DownloadConfigBottomSheet(
                             }
                         }
                     }
+
                     MediaCategory.PLAYLIST -> {
                         item {
                             val allSelected = metadata.playlistEntries.all { it.isSelected }
@@ -354,12 +416,12 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             }
-            // 5. Primary Download Button
+            // 6. Primary Download Button
             Button(
                 onClick = onConfirmDownload,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -374,18 +436,48 @@ fun DownloadConfigBottomSheet(
                         "Download $count Items"
                     }
                     selectedTab == MediaCategory.AUDIO ->
-                        "Download ${selectedAudioFormat?.bitrateKbps ?: 128}kbps ${selectedAudioFormat?.container?.ext?.uppercase() ?: "MP3"}"
+                        "Download ${selectedAudioFormat?.bitrateKbps ?: 128}kbps ${selectedAudioContainer.label}"
                     else ->
-                        "Download ${selectedVideoFormat?.resolutionLabel ?: "1080p"} ${selectedVideoFormat?.container?.ext?.uppercase() ?: "MP4"}"
+                        "Download ${selectedVideoFormat?.resolutionLabel ?: "1080p"} ${selectedVideoContainer.label}"
                 }
                 Text(text = ctaLabel, fontWeight = FontWeight.Bold)
             }
         }
     }
 }
+
+@Composable
+private fun FilterChipPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable { onClick() },
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        )
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+        )
+    }
+}
+
 @Composable
 private fun VideoGridCard(
     option: VideoFormatOption,
+    selectedContainer: VideoContainer,
+    selectedCodec: VideoCodecPreference,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -404,7 +496,7 @@ private fun VideoGridCard(
             color = if (isSelected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
         )
     ) {
-        Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -423,9 +515,10 @@ private fun VideoGridCard(
                     modifier = Modifier.size(17.dp)
                 )
             }
+            val displayContainer = if (isSelected) selectedContainer.label else option.container.label
+            val displayCodec = if (isSelected && selectedCodec != VideoCodecPreference.AUTO) selectedCodec.name else option.codec
             Text(
-                text = if (option.isButtonPhonePreset) "${option.container.ext.uppercase()} • Legacy/Keypad"
-                else "${option.fps}fps • ${option.container.ext.uppercase()}",
+                text = "${option.fps}fps • $displayCodec • $displayContainer",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (option.isButtonPhonePreset) MaterialTheme.colorScheme.secondary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -444,6 +537,7 @@ private fun VideoGridCard(
 @Composable
 private fun AudioGridCard(
     option: AudioFormatOption,
+    selectedContainer: AudioContainer,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -462,14 +556,14 @@ private fun AudioGridCard(
             color = if (isSelected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
         )
     ) {
-        Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (option.bitrateKbps >= 1000) "FLAC" else "${option.bitrateKbps}kbps",
+                    text = if (option.bitrateKbps >= 1000) "Lossless" else "${option.bitrateKbps}kbps",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -481,8 +575,9 @@ private fun AudioGridCard(
                     modifier = Modifier.size(17.dp)
                 )
             }
+            val fmtLabel = if (isSelected) selectedContainer.label else option.container.label
             Text(
-                text = if (option.isButtonPhoneMode) "Speaker / Keypad" else option.container.ext.uppercase(),
+                text = if (option.isButtonPhoneMode) "$fmtLabel • Speaker/Keypad" else fmtLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (option.isButtonPhoneMode) MaterialTheme.colorScheme.secondary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
