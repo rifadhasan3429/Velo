@@ -16,11 +16,11 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+
 class RealMediaExtractor(
     private val context: Context,
     private val pipedFallback: PipedFallbackExtractor = PipedFallbackExtractor()
 ) {
-    // Smart multi-client fallback chain to bypass bot/403 blocks without login
     private val playerClientChain = listOf(
         "android_vr",
         "ios",
@@ -36,7 +36,8 @@ class RealMediaExtractor(
 
         val initResult = VeloEngineInitializer.ensureInitialized(context)
         if (initResult.isFailure) {
-            return@withContext pipedFallback.fetchFromPiped(cleanUrl)
+            val initErr = initResult.exceptionOrNull()?.message ?: "Engine init error"
+            return@withContext Result.failure(IllegalStateException("Engine Init: $initErr"))
         }
 
         val isYouTube = cleanUrl.contains("youtu", ignoreCase = true)
@@ -55,7 +56,6 @@ class RealMediaExtractor(
             }
         }
 
-        // Emergency fallback to open-source Piped API if YouTube blocks all clients
         if (isYouTube) {
             val emergency = pipedFallback.fetchFromPiped(cleanUrl)
             if (emergency.isSuccess) return@withContext emergency
@@ -91,6 +91,7 @@ class RealMediaExtractor(
         val json = JSONObject(rawJson)
         return parseMetadataJson(url, json)
     }
+
     private fun parseMetadataJson(sourceUrl: String, json: JSONObject): MediaMetadata {
         val id = json.optString("id", UUID.randomUUID().toString())
         val title = json.optString("title", "Untitled Media").ifBlank { "Untitled Media" }
@@ -154,9 +155,10 @@ class RealMediaExtractor(
         }
         return list
     }
+
     private fun buildVideoOptions(formats: JSONArray?, durationSec: Long): List<VideoFormatOption> {
         val safeDuration = if (durationSec > 0) durationSec else 180L
-        val detectedHeights = mutableMapOf<Int, Pair<Int, Double>>() // height -> (fps, sizeMb)
+        val detectedHeights = mutableMapOf<Int, Pair<Int, Double>>()
 
         if (formats != null) {
             for (i in 0 until formats.length()) {
@@ -180,7 +182,6 @@ class RealMediaExtractor(
 
         val results = mutableListOf<VideoFormatOption>()
 
-        // Always include Legacy / Keypad / Low-Bitrate presets at the top
         results.add(
             VideoFormatOption(
                 formatId = "bestvideo[height<=144]+bestaudio/worst",
@@ -205,7 +206,6 @@ class RealMediaExtractor(
                 isButtonPhonePreset = true
             )
         )
-
         val standardResolutions = listOf(360, 480, 720, 1080, 1440, 2160, 4320)
         val availableHeights = if (detectedHeights.isNotEmpty()) {
             detectedHeights.keys.sorted()
@@ -264,67 +264,17 @@ class RealMediaExtractor(
         fun calcMb(kbps: Int): Double = ((kbps * 1000.0 / 8.0) * safeDuration) / (1024.0 * 1024.0)
 
         return listOf(
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 32,
-                label = "32kbps • Speaker & Keypad",
-                container = AudioContainer.MP3,
-                estimatedSizeMb = calcMb(32),
-                isButtonPhoneMode = true
-            ),
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 24,
-                label = "24kbps • Low-Bitrate Voice",
-                container = AudioContainer.MP3,
-                estimatedSizeMb = calcMb(24),
-                isButtonPhoneMode = true
-            ),
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 16,
-                label = "16kbps • Ultra Data Saver",
-                container = AudioContainer.MP3,
-                estimatedSizeMb = calcMb(16),
-                isButtonPhoneMode = true
-            ),
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 64,
-                label = "64kbps • Clear Voice",
-                container = AudioContainer.MP3,
-                estimatedSizeMb = calcMb(64)
-            ),
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 128,
-                label = "128kbps • Standard MP3",
-                container = AudioContainer.MP3,
-                estimatedSizeMb = calcMb(128)
-            ),
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 192,
-                label = "192kbps • High AAC",
-                container = AudioContainer.M4A,
-                estimatedSizeMb = calcMb(192)
-            ),
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 320,
-                label = "320kbps • Extreme MP3",
-                container = AudioContainer.MP3,
-                estimatedSizeMb = calcMb(320)
-            ),
-            AudioFormatOption(
-                formatId = "bestaudio/best",
-                bitrateKbps = 1411,
-                label = "Lossless • Studio FLAC",
-                container = AudioContainer.FLAC,
-                estimatedSizeMb = calcMb(950)
-            )
+            AudioFormatOption("bestaudio/best", 32, "32kbps • Speaker & Keypad", AudioContainer.MP3, calcMb(32), isButtonPhoneMode = true),
+            AudioFormatOption("bestaudio/best", 24, "24kbps • Low-Bitrate Voice", AudioContainer.MP3, calcMb(24), isButtonPhoneMode = true),
+            AudioFormatOption("bestaudio/best", 16, "16kbps • Ultra Data Saver", AudioContainer.MP3, calcMb(16), isButtonPhoneMode = true),
+            AudioFormatOption("bestaudio/best", 64, "64kbps • Clear Voice", AudioContainer.MP3, calcMb(64)),
+            AudioFormatOption("bestaudio/best", 128, "128kbps • Standard MP3", AudioContainer.MP3, calcMb(128)),
+            AudioFormatOption("bestaudio/best", 192, "192kbps • High AAC", AudioContainer.M4A, calcMb(192)),
+            AudioFormatOption("bestaudio/best", 320, "320kbps • Extreme MP3", AudioContainer.MP3, calcMb(320)),
+            AudioFormatOption("bestaudio/best", 1411, "Lossless • Studio FLAC", AudioContainer.FLAC, calcMb(950))
         )
     }
+
     private fun estimateVideoMb(height: Int, durationSec: Long): Double {
         val approxBitrateKbps = when {
             height <= 144 -> 110
