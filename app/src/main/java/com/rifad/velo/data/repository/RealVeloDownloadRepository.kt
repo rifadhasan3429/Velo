@@ -42,8 +42,6 @@ class RealVeloDownloadRepository(
     private val _completedTasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     override val completedTasks: StateFlow<List<DownloadTask>> = _completedTasks.asStateFlow()
 
-    private val clientChain = listOf("android_vr", "ios", "tv_embedded", "mweb")
-
     override suspend fun extractMetadata(
         url: String,
         buttonPhoneMode: Boolean
@@ -70,9 +68,9 @@ class RealVeloDownloadRepository(
             isButtonPhoneMode = request.isButtonPhoneMode,
             status = DownloadStatus.FETCHING,
             progress = 0.02f,
-            speedText = "Preparing engine...",
+            speedText = "Starting...",
             etaText = "--:--",
-            downloadedSizeText = "Starting..."
+            downloadedSizeText = "Preparing..."
         )
 
         _activeTasks.update { listOf(initialTask) + it }
@@ -97,33 +95,41 @@ class RealVeloDownloadRepository(
         val baseDir = getVeloOutputDirectory(request.playlistFolderName)
         val safeTitle = sanitizeFileName(request.title)
         val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
-        val clientsToTry = if (isYouTube) clientChain else listOf("")
 
-        var downloadSucceeded = false
-        var lastErrorMsg = "Download failed"
-
-        for (client in clientsToTry) {
-            val attempt = runCatching {
-                runYtDlpWithAria2(
-                    request = request,
-                    outputDir = baseDir,
-                    safeTitle = safeTitle,
-                    isVideo = isVideo,
-                    playerClient = client
-                )
-            }
-            if (attempt.isSuccess) {
-                downloadSucceeded = true
-                val finalFile = attempt.getOrNull()
-                markTaskCompleted(initialTask, finalFile, baseDir, safeTitle, isVideo)
-                break
-            } else {
-                lastErrorMsg = attempt.exceptionOrNull()?.message ?: "Stream extraction error"
-            }
+        val primaryAttempt = runCatching {
+            runYtDlpWithAria2(
+                request = request,
+                outputDir = baseDir,
+                safeTitle = safeTitle,
+                isVideo = isVideo,
+                playerClients = if (isYouTube) "android_vr,ios,tv_embedded,mweb" else ""
+            )
         }
 
-        if (!downloadSucceeded) {
-            markTaskFailed(request.id, lastErrorMsg)
+        if (primaryAttempt.isSuccess) {
+            markTaskCompleted(initialTask, primaryAttempt.getOrNull(), baseDir, safeTitle, isVideo)
+            runningJobs.remove(request.id)
+            return
+        }
+
+        // Fallback pass with default client
+        val fallbackAttempt = runCatching {
+            runYtDlpWithAria2(
+                request = request,
+                outputDir = baseDir,
+                safeTitle = safeTitle,
+                isVideo = isVideo,
+                playerClients = "default"
+            )
+        }
+
+        if (fallbackAttempt.isSuccess) {
+            markTaskCompleted(initialTask, fallbackAttempt.getOrNull(), baseDir, safeTitle, isVideo)
+        } else {
+            val err = fallbackAttempt.exceptionOrNull()?.message
+                ?: primaryAttempt.exceptionOrNull()?.message
+                ?: "Download failed"
+            markTaskFailed(request.id, err)
         }
         runningJobs.remove(request.id)
     }
@@ -132,7 +138,7 @@ class RealVeloDownloadRepository(
         outputDir: File,
         safeTitle: String,
         isVideo: Boolean,
-        playerClient: String
+        playerClients: String
     ): File? {
         val outputTemplate = File(outputDir, "$safeTitle.%(ext)s").absolutePath
         val ytdlRequest = YoutubeDLRequest(request.sourceUrl).apply {
@@ -140,19 +146,25 @@ class RealVeloDownloadRepository(
             addOption("--no-playlist")
             addOption("--no-check-certificates")
             addOption("--no-mtime")
+            addOption("--add-metadata")
             addOption("--downloader", "aria2c")
             addOption("--downloader-args", "aria2c:-x 16 -s 16 -k 1M --file-allocation=none")
 
             val cookieFile = File(context.filesDir, "cookies.txt")
             if (cookieFile.exists() && cookieFile.length() > 0L) {
                 addOption("--cookies", cookieFile.absolutePath)
-            } else if (playerClient.isNotBlank()) {
-                addOption("--extractor-args", "youtube:player_client=$playerClient")
+            } else if (playerClients.isNotBlank() && playerClients != "default") {
+                addOption("--extractor-args", "youtube:player_client=$playerClients")
             }
 
             if (isVideo) {
                 val vid = request.selectedVideoFormat
-                val formatExpr = vid?.formatId ?: "bestvideo[height<=1080]+bestaudio/best"
+                val h = vid?.height ?: 1080
+                val formatExpr = if (h <= 240) {
+                    "bestvideo[height<=$h]+bestaudio/best[height<=$h]/worst"
+                } else {
+                    "bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
+                }
                 val targetExt = vid?.container?.ext ?: "mp4"
                 addOption("-f", formatExpr)
                 addOption("--merge-output-format", targetExt)
@@ -168,6 +180,8 @@ class RealVeloDownloadRepository(
                 }
                 if (request.isButtonPhoneMode || bitrate <= 32) {
                     addOption("--postprocessor-args", "ffmpeg:-ac 1 -ar 22050")
+                } else if (ext == "mp3" || ext == "m4a") {
+                    addOption("--embed-thumbnail")
                 }
             }
         }
