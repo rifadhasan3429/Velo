@@ -1,2 +1,4 @@
 -keep class com.rifad.velo.** { *; }
+-keep class com.yausername.** { *; }
+-dontwarn com.yausername.**
 -dontwarn kotlin.jvm.**
