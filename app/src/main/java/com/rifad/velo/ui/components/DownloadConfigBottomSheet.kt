@@ -92,7 +92,6 @@ fun DownloadConfigBottomSheet(
                 .padding(bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Media Header
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(15.dp),
@@ -147,7 +146,6 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             }
-            // 2. Legacy / Low-Bitrate Preset Toggle
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -210,7 +208,6 @@ fun DownloadConfigBottomSheet(
                 }
             }
 
-            // 3. Category Tabs
             val tabs = buildList {
                 add(Triple(MediaCategory.VIDEO, "Video", Icons.Rounded.VideoLibrary))
                 add(Triple(MediaCategory.AUDIO, "Audio", Icons.Rounded.Audiotrack))
@@ -262,9 +259,7 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             }
-            // 4. All-Format Container & Codec Selectors (Seal-style Pro Strip)
             if (selectedTab == MediaCategory.VIDEO) {
-                // Video Codec Chips: Auto, AV1, VP9, H.264
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -278,7 +273,6 @@ fun DownloadConfigBottomSheet(
                         )
                     }
                 }
-                // Video Container Chips: MP4, MKV, WEBM, AVI, 3GP, MOV, FLV
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -293,7 +287,6 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             } else if (selectedTab == MediaCategory.AUDIO) {
-                // Audio Container Chips: MP3, M4A, OPUS, OGG, WAV, FLAC, ALAC, AAC
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -309,11 +302,10 @@ fun DownloadConfigBottomSheet(
                 }
             }
 
-            // 5. Resolution / Bitrate Grid
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 240.dp),
+                    .heightIn(max = 180.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
@@ -416,7 +408,6 @@ fun DownloadConfigBottomSheet(
                     }
                 }
             }
-            // 6. Primary Download Button
             Button(
                 onClick = onConfirmDownload,
                 modifier = Modifier
