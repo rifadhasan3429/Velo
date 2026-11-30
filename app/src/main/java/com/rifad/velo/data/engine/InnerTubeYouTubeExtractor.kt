@@ -26,28 +26,33 @@ class InnerTubeYouTubeExtractor {
             val videoId = extractVideoId(youtubeUrl)
                 ?: throw IllegalArgumentException("Invalid YouTube link")
 
+            // ANDROID_VR client responds in ~0.8-1.5s with full adaptive streams & zero Python overhead
             val payload = JSONObject().apply {
                 put("videoId", videoId)
                 put("context", JSONObject().apply {
                     put("client", JSONObject().apply {
-                        put("clientName", "TVHTML5_SIMPLY_EMBEDDED_PLAYER")
-                        put("clientVersion", "2.0")
+                        put("clientName", "ANDROID_VR")
+                        put("clientVersion", "1.60.19")
+                        put("deviceMake", "Oculus")
+                        put("deviceModel", "Quest 3")
+                        put("osName", "Android")
+                        put("osVersion", "12L")
+                        put("androidSdkVersion", 32)
                         put("hl", "en")
                         put("gl", "US")
-                    })
-                    put("thirdParty", JSONObject().apply {
-                        put("embedUrl", "https://youtube.com/")
                     })
                 })
             }
 
-            val conn = (URL("https://youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 5000
+            val conn = (URL("https://youtube.com/youtubei/v1/player?prettyPrint=false ").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 3500
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36")
+                setRequestProperty("User-Agent", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; en_US; Quest 3; Build/SQ3A.220605.009.A1) gzip")
+                setRequestProperty("X-YouTube-Client-Name", "28")
+                setRequestProperty("X-YouTube-Client-Version", "1.60.19")
             }
 
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -60,7 +65,7 @@ class InnerTubeYouTubeExtractor {
             val title = videoDetails.optString("title", "YouTube Video")
             val author = videoDetails.optString("author", "YouTube Creator")
             val durationSec = videoDetails.optString("lengthSeconds", "180").toLongOrNull() ?: 180L
-            val thumb = "https://ytimg.com/vi"
+            val thumb = "https://ytimg.com/vi/$videoId/hqdefault.jpg"
 
             val streamingData = root.optJSONObject("streamingData")
                 ?: throw IllegalStateException("Streaming data locked")
@@ -72,7 +77,7 @@ class InnerTubeYouTubeExtractor {
             val audioOptions = parseAudioStreams(adaptiveFormats, regularFormats, durationSec)
 
             if (videoOptions.size <= 2) {
-                throw IllegalStateException("High-res adaptive formats require fallback")
+                throw IllegalStateException("Fallback to yt-dlp")
             }
 
             MediaMetadata(
