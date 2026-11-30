@@ -16,9 +16,11 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 
 class RealMediaExtractor(
     private val context: Context,
+    private val innerTubeExtractor: InnerTubeYouTubeExtractor = InnerTubeYouTubeExtractor(),
     private val directSocialExtractor: DirectSocialExtractor = DirectSocialExtractor(),
     private val pipedFallback: PipedFallbackExtractor = PipedFallbackExtractor()
 ) {
@@ -26,6 +28,13 @@ class RealMediaExtractor(
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("Please enter a valid media URL."))
+        }
+
+        if (innerTubeExtractor.isYouTubeUrl(cleanUrl) && !cleanUrl.contains("list=", ignoreCase = true)) {
+            val fastYt = innerTubeExtractor.extractUltraFast(cleanUrl)
+            if (fastYt.isSuccess) {
+                return@withContext fastYt
+            }
         }
 
         if (directSocialExtractor.isSocialDirectSupported(cleanUrl)) {
@@ -44,7 +53,7 @@ class RealMediaExtractor(
         val isYouTube = cleanUrl.contains("youtu", ignoreCase = true)
 
         val primaryAttempt = runCatching {
-            runYtDlpJsonDump(cleanUrl, if (isYouTube) "tv_embedded,ios" else "")
+            runYtDlpJsonDump(cleanUrl, if (isYouTube) "tv_embedded" else "")
         }
         if (primaryAttempt.isSuccess) {
             return@withContext primaryAttempt
@@ -52,7 +61,7 @@ class RealMediaExtractor(
 
         if (isYouTube) {
             val fallbackAttempt = runCatching {
-                runYtDlpJsonDump(cleanUrl, "android_vr")
+                runYtDlpJsonDump(cleanUrl, "ios")
             }
             if (fallbackAttempt.isSuccess) {
                 return@withContext fallbackAttempt
@@ -181,7 +190,7 @@ class RealMediaExtractor(
                     lowestMuxedUrl = rawUrl
                 }
 
-                val fps = f.optInt("fps", 30).coerceAtLeast(24)
+                val fps = f.optDouble("fps", 30.0).roundToInt().coerceAtLeast(24)
                 val filesize = f.optLong("filesize", f.optLong("filesize_approx", 0L))
                 val sizeMb = if (filesize > 0L) filesize / (1024.0 * 1024.0) else estimateVideoMb(height, safeDuration)
 
