@@ -302,7 +302,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "/storage/emulated/0/Download/Velo/",
+                            text = "Download/Velo/Video & Download/Velo/Audio",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
