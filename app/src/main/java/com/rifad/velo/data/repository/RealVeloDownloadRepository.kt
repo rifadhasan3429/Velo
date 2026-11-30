@@ -2,6 +2,8 @@ package com.rifad.velo.data.repository
 
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Environment
 import com.rifad.velo.data.engine.RealMediaExtractor
 import com.rifad.velo.data.engine.VeloEngineInitializer
@@ -13,12 +15,14 @@ import com.rifad.velo.domain.model.VideoCodecPreference
 import com.rifad.velo.domain.repository.ConverterRepository
 import com.rifad.velo.domain.repository.DownloadManagerRepository
 import com.rifad.velo.domain.repository.MediaExtractorRepository
+import com.rifad.velo.service.VeloDownloadService
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +35,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-
+import java.util.concurrent.atomic.AtomicInteger
 class RealVeloDownloadRepository(
     private val context: Context
 ) : MediaExtractorRepository, DownloadManagerRepository, ConverterRepository {
@@ -39,6 +43,13 @@ class RealVeloDownloadRepository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val extractor = RealMediaExtractor(context)
     private val runningJobs = ConcurrentHashMap<String, Job>()
+    private val activeWorkerCount = AtomicInteger(0)
+
+    @Volatile
+    private var wifiMaxConcurrent: Int = 3
+
+    @Volatile
+    private var mobileDataMaxConcurrent: Int = 1
 
     private val _activeTasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     override val activeTasks: StateFlow<List<DownloadTask>> = _activeTasks.asStateFlow()
@@ -46,12 +57,18 @@ class RealVeloDownloadRepository(
     private val _completedTasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     override val completedTasks: StateFlow<List<DownloadTask>> = _completedTasks.asStateFlow()
 
+    fun updateConcurrencyLimits(wifiLimit: Int, dataLimit: Int) {
+        wifiMaxConcurrent = wifiLimit.coerceIn(1, 5)
+        mobileDataMaxConcurrent = dataLimit.coerceIn(0, 3)
+    }
+
     override suspend fun extractMetadata(
         url: String,
         buttonPhoneMode: Boolean
     ): Result<MediaMetadata> {
         return extractor.extract(url)
     }
+
     override suspend fun enqueueDownload(request: DownloadRequest) {
         val badge = when {
             request.isButtonPhoneMode -> "${request.selectedAudioFormat?.bitrateKbps ?: 32}kbps ${request.customAudioContainer.label} • Legacy"
@@ -73,19 +90,71 @@ class RealVeloDownloadRepository(
             formatBadge = badge,
             isVideo = isVideo,
             isButtonPhoneMode = request.isButtonPhoneMode,
-            status = DownloadStatus.DOWNLOADING,
-            progress = 0.03f,
-            speedText = "Starting...",
-            etaText = "00:02",
-            downloadedSizeText = "3%"
+            status = DownloadStatus.QUEUED,
+            progress = 0.02f,
+            speedText = "Queued...",
+            etaText = "--:--",
+            downloadedSizeText = "Waiting"
         )
 
         _activeTasks.update { listOf(initialTask) + it }
+        runCatching { VeloDownloadService.start(context) }
 
         val job = scope.launch {
-            executeInstantDownload(request, initialTask, isVideo)
+            waitForNetworkAndSlot(request.id)
+            activeWorkerCount.incrementAndGet()
+            try {
+                _activeTasks.update { list ->
+                    list.map {
+                        if (it.id == request.id) it.copy(status = DownloadStatus.DOWNLOADING, speedText = "Starting...", downloadedSizeText = "3%")
+                        else it
+                    }
+                }
+                executeInstantDownload(request, initialTask, isVideo)
+            } finally {
+                activeWorkerCount.decrementAndGet()
+                runningJobs.remove(request.id)
+            }
         }
         runningJobs[request.id] = job
+    }
+    private suspend fun waitForNetworkAndSlot(taskId: String) {
+        while (true) {
+            val isWifi = isWifiConnected()
+            val allowedLimit = if (isWifi) wifiMaxConcurrent else mobileDataMaxConcurrent
+
+            if (allowedLimit == 0) {
+                _activeTasks.update { list ->
+                    list.map {
+                        if (it.id == taskId) it.copy(status = DownloadStatus.QUEUED, speedText = "Waiting for Wi-Fi...")
+                        else it
+                    }
+                }
+                delay(1500L)
+                continue
+            }
+
+            if (activeWorkerCount.get() < allowedLimit) {
+                break
+            }
+
+            _activeTasks.update { list ->
+                list.map {
+                    if (it.id == taskId && it.status == DownloadStatus.QUEUED) {
+                        it.copy(speedText = if (isWifi) "Queued (Wi-Fi $allowedLimit max)" else "Queued (Data $allowedLimit max)")
+                    } else it
+                }
+            }
+            delay(800L)
+        }
+    }
+
+    private fun isWifiConnected(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private suspend fun executeInstantDownload(
@@ -116,7 +185,6 @@ class RealVeloDownloadRepository(
             }
             if (directAttempt.isSuccess) {
                 markTaskCompleted(initialTask, directAttempt.getOrNull(), baseDir, safeTitle, isVideo)
-                runningJobs.remove(request.id)
                 return
             }
         }
@@ -124,7 +192,6 @@ class RealVeloDownloadRepository(
         val initRes = VeloEngineInitializer.ensureInitialized(context)
         if (initRes.isFailure) {
             markTaskFailed(request.id, "Engine init failed")
-            runningJobs.remove(request.id)
             return
         }
 
@@ -138,7 +205,6 @@ class RealVeloDownloadRepository(
             }
             if (attempt.isSuccess) {
                 markTaskCompleted(initialTask, attempt.getOrNull(), baseDir, safeTitle, isVideo)
-                runningJobs.remove(request.id)
                 return
             } else {
                 lastErr = attempt.exceptionOrNull()?.message ?: lastErr
@@ -146,7 +212,6 @@ class RealVeloDownloadRepository(
         }
 
         markTaskFailed(request.id, lastErr)
-        runningJobs.remove(request.id)
     }
     private suspend fun downloadDirectCachedStream(
         streamUrl: String,
@@ -294,7 +359,6 @@ class RealVeloDownloadRepository(
             else -> listOf(ffmpegPath, "-y", "-i", inputPath, outputPath)
         }
     }
-
     private fun runYtDlpDirect(
         request: DownloadRequest,
         outputDir: File,
@@ -342,7 +406,7 @@ class RealVeloDownloadRepository(
             } else {
                 val aud = request.selectedAudioFormat
                 val bitrate = aud?.bitrateKbps ?: 128
-                val ext = request.customAudioContainer.ext
+                val ext = aud?.customAudioContainer?.ext ?: request.customAudioContainer.ext
                 addOption("-f", "bestaudio/best")
                 addOption("-x")
                 addOption("--audio-format", ext)
