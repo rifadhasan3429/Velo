@@ -1,6 +1,7 @@
 package com.rifad.velo
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -13,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -40,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rifad.velo.service.VeloDownloadService
 import com.rifad.velo.ui.VeloViewModel
 import com.rifad.velo.ui.components.DownloadConfigBottomSheet
@@ -49,6 +50,9 @@ import com.rifad.velo.ui.screens.HomeScreen
 import com.rifad.velo.ui.screens.SettingsScreen
 import com.rifad.velo.ui.theme.VeloTheme
 class MainActivity : ComponentActivity() {
+
+    private val viewModel: VeloViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -68,8 +72,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        handleIncomingShare(intent)
+
         setContent {
-            val viewModel: VeloViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
 
             VeloTheme(
@@ -77,6 +82,24 @@ class MainActivity : ComponentActivity() {
                 useDynamicColor = uiState.settings.useDynamicColor
             ) {
                 VeloMainApp(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShare(intent)
+    }
+
+    private fun handleIncomingShare(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            val urlRegex = Regex("(https?://\\S+)")
+            val extractedUrl = urlRegex.find(sharedText)?.groupValues?.getOrNull(1) ?: sharedText.trim()
+            if (extractedUrl.isNotBlank()) {
+                viewModel.onUrlChanged(extractedUrl)
+                viewModel.fetchMediaInfo()
             }
         }
     }
@@ -203,6 +226,8 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                 onDefaultButtonPhoneChange = viewModel::updateDefaultButtonPhoneMode,
                 onEmbedThumbnailChange = viewModel::updateEmbedThumbnail,
                 onAutoClipboardChange = viewModel::updateAutoClipboard,
+                onWifiLimitChange = viewModel::updateWifiMaxConcurrent,
+                onMobileDataLimitChange = viewModel::updateMobileDataMaxConcurrent,
                 modifier = Modifier.padding(innerPadding)
             )
         }
