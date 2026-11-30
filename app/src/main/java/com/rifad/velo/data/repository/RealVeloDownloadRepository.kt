@@ -30,9 +30,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -110,7 +107,7 @@ class RealVeloDownloadRepository(
                         else it
                     }
                 }
-                executeInstantDownload(request, initialTask, isVideo)
+                executeHighSpeedDownload(request, initialTask, isVideo)
             } finally {
                 activeWorkerCount.decrementAndGet()
                 runningJobs.remove(request.id)
@@ -157,37 +154,13 @@ class RealVeloDownloadRepository(
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
-    private suspend fun executeInstantDownload(
+    private suspend fun executeHighSpeedDownload(
         request: DownloadRequest,
         initialTask: DownloadTask,
         isVideo: Boolean
     ) {
-        val safeTitle = sanitizeFileName(request.title)
         val baseDir = getVeloOutputDirectory(isVideo = isVideo, subFolder = request.playlistFolderName)
-
-        val cachedDirectUrl = if (isVideo && request.customVideoCodec == VideoCodecPreference.AUTO) {
-            request.selectedVideoFormat?.directStreamUrl
-        } else if (!isVideo) {
-            request.selectedAudioFormat?.directStreamUrl
-        } else {
-            null
-        }
-
-        if (!cachedDirectUrl.isNullOrBlank()) {
-            val directAttempt = runCatching {
-                downloadDirectCachedStream(
-                    streamUrl = cachedDirectUrl,
-                    request = request,
-                    outputDir = baseDir,
-                    safeTitle = safeTitle,
-                    isVideo = isVideo
-                )
-            }
-            if (directAttempt.isSuccess) {
-                markTaskCompleted(initialTask, directAttempt.getOrNull(), baseDir, safeTitle, isVideo)
-                return
-            }
-        }
+        val safeTitle = sanitizeFileName(request.title)
 
         val initRes = VeloEngineInitializer.ensureInitialized(context)
         if (initRes.isFailure) {
@@ -196,7 +169,7 @@ class RealVeloDownloadRepository(
         }
 
         val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
-        val clientList = if (isYouTube) listOf("tv_embedded", "ios", "default") else listOf("default")
+        val clientList = if (isYouTube) listOf("android_vr", "tv_embedded", "ios", "default") else listOf("default")
 
         var lastErr = "Stream unavailable"
         for (client in clientList) {
@@ -213,152 +186,6 @@ class RealVeloDownloadRepository(
 
         markTaskFailed(request.id, lastErr)
     }
-    private suspend fun downloadDirectCachedStream(
-        streamUrl: String,
-        request: DownloadRequest,
-        outputDir: File,
-        safeTitle: String,
-        isVideo: Boolean
-    ): File {
-        val targetExt = if (isVideo) request.customVideoContainer.ext else request.customAudioContainer.ext
-        val finalOutFile = File(outputDir, "$safeTitle.$targetExt")
-        val needsTranscode = !isVideo || targetExt != "mp4"
-        val downloadTarget = if (needsTranscode) {
-            File(context.cacheDir, "${safeTitle}_${System.currentTimeMillis()}.tmp")
-        } else {
-            finalOutFile
-        }
-
-        val conn = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 15000
-            instanceFollowRedirects = true
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-            )
-        }
-
-        if (conn.responseCode !in 200..299) {
-            throw IllegalStateException("HTTP ${conn.responseCode}")
-        }
-
-        val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
-        var downloadedBytes = 0L
-        var lastTickTime = System.currentTimeMillis()
-        var lastTickBytes = 0L
-
-        conn.inputStream.use { input ->
-            FileOutputStream(downloadTarget).use { output ->
-                val buffer = ByteArray(32768)
-                var read: Int
-                while (input.read(buffer).also { read = it } != -1) {
-                    output.write(buffer, 0, read)
-                    downloadedBytes += read
-
-                    val now = System.currentTimeMillis()
-                    if (now - lastTickTime >= 350L) {
-                        val elapsedSec = (now - lastTickTime) / 1000.0
-                        val speedBytesPerSec = (downloadedBytes - lastTickBytes) / elapsedSec
-                        val speedStr = formatSpeed(speedBytesPerSec)
-                        val maxCap = if (needsTranscode) 88 else 98
-                        val pct = ((downloadedBytes * maxCap) / totalBytes).toInt().coerceIn(5, maxCap)
-
-                        _activeTasks.update { list ->
-                            list.map {
-                                if (it.id == request.id && it.status != DownloadStatus.PAUSED) {
-                                    it.copy(
-                                        status = DownloadStatus.DOWNLOADING,
-                                        progress = pct / 100f,
-                                        speedText = speedStr,
-                                        downloadedSizeText = "$pct%"
-                                    )
-                                } else it
-                            }
-                        }
-                        lastTickTime = now
-                        lastTickBytes = downloadedBytes
-                    }
-                }
-            }
-        }
-
-        if (needsTranscode) {
-            _activeTasks.update { list ->
-                list.map {
-                    if (it.id == request.id) {
-                        it.copy(
-                            status = DownloadStatus.CONVERTING_FFMPEG,
-                            progress = 0.92f,
-                            speedText = "Converting to ${targetExt.uppercase()}...",
-                            downloadedSizeText = "92%"
-                        )
-                    } else it
-                }
-            }
-
-            VeloEngineInitializer.ensureInitialized(context)
-            val ffmpegBin = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-
-            val cmd = if (!isVideo) {
-                buildAudioFfmpegCmd(
-                    ffmpegPath = ffmpegBin.absolutePath,
-                    inputPath = downloadTarget.absolutePath,
-                    outputPath = finalOutFile.absolutePath,
-                    ext = targetExt,
-                    bitrateKbps = request.selectedAudioFormat?.bitrateKbps ?: 128,
-                    isLegacy = request.isButtonPhoneMode
-                )
-            } else {
-                buildVideoFfmpegCmd(
-                    ffmpegPath = ffmpegBin.absolutePath,
-                    inputPath = downloadTarget.absolutePath,
-                    outputPath = finalOutFile.absolutePath,
-                    ext = targetExt
-                )
-            }
-
-            val exit = ProcessBuilder(cmd).redirectErrorStream(true).start().waitFor()
-            downloadTarget.delete()
-            if (exit != 0 || !finalOutFile.exists()) {
-                throw IllegalStateException("FFmpeg conversion to $targetExt failed")
-            }
-        }
-
-        return finalOutFile
-    }
-    private fun buildAudioFfmpegCmd(
-        ffmpegPath: String,
-        inputPath: String,
-        outputPath: String,
-        ext: String,
-        bitrateKbps: Int,
-        isLegacy: Boolean
-    ): List<String> {
-        if (isLegacy || bitrateKbps <= 32) {
-            return listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "22050", "-b:a", "${bitrateKbps}k", outputPath)
-        }
-        return when (ext.lowercase()) {
-            "flac", "wav", "alac" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", outputPath)
-            "opus", "ogg" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-c:a", "libopus", "-b:a", "${bitrateKbps}k", outputPath)
-            "m4a", "aac" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-c:a", "aac", "-b:a", "${bitrateKbps}k", outputPath)
-            else -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vn", "-b:a", "${bitrateKbps}k", outputPath)
-        }
-    }
-
-    private fun buildVideoFfmpegCmd(
-        ffmpegPath: String,
-        inputPath: String,
-        outputPath: String,
-        ext: String
-    ): List<String> {
-        return when (ext.lowercase()) {
-            "3gp" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vf", "scale=176:144", "-r", "24", "-b:v", "150k", "-ac", "1", "-ar", "22050", "-b:a", "32k", outputPath)
-            "avi" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-vf", "scale=320:240", "-r", "24", "-b:v", "300k", "-ac", "1", "-ar", "22050", "-b:a", "64k", outputPath)
-            "mkv", "mov", "flv" -> listOf(ffmpegPath, "-y", "-i", inputPath, "-c", "copy", outputPath)
-            else -> listOf(ffmpegPath, "-y", "-i", inputPath, outputPath)
-        }
-    }
     private fun runYtDlpDirect(
         request: DownloadRequest,
         outputDir: File,
@@ -372,7 +199,8 @@ class RealVeloDownloadRepository(
             addOption("--no-playlist")
             addOption("--no-check-certificates")
             addOption("--no-mtime")
-            addOption("--concurrent-fragments", "8")
+            addOption("--concurrent-fragments", "16")
+            addOption("--http-chunk-size", "10M")
 
             val cookieFile = File(context.filesDir, "cookies.txt")
             if (cookieFile.exists() && cookieFile.length() > 0L) {
@@ -403,7 +231,7 @@ class RealVeloDownloadRepository(
                 } else {
                     addOption("--recode-video", targetExt)
                 }
-                        } else {
+            } else {
                 val aud = request.selectedAudioFormat
                 val bitrate = aud?.bitrateKbps ?: 128
                 val ext = request.customAudioContainer.ext
@@ -413,7 +241,9 @@ class RealVeloDownloadRepository(
                 if (ext !in listOf("flac", "wav", "alac")) {
                     addOption("--audio-quality", "${bitrate}K")
                 }
-
+                if (request.isButtonPhoneMode || bitrate <= 32) {
+                    addOption("--postprocessor-args", "ffmpeg:-ac 1 -ar 22050")
+                }
             }
         }
 
@@ -570,29 +400,22 @@ class RealVeloDownloadRepository(
             outputPath
         }
     }
-private fun getVeloOutputDirectory(isVideo: Boolean, subFolder: String?): File {
-    val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-    val mediaTypeDir = File(File(downloadsRoot, "Velo"), if (isVideo) "Video" else "Audio")
-    val targetDir = if (!subFolder.isNullOrBlank()) {
-        File(mediaTypeDir, sanitizeFileName(subFolder))
-    } else {
-        mediaTypeDir
+
+    private fun getVeloOutputDirectory(isVideo: Boolean, subFolder: String?): File {
+        val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val mediaTypeDir = File(File(downloadsRoot, "Velo"), if (isVideo) "Video" else "Audio")
+        val targetDir = if (!subFolder.isNullOrBlank()) {
+            File(mediaTypeDir, sanitizeFileName(subFolder))
+        } else {
+            mediaTypeDir
+        }
+        if (!targetDir.exists()) targetDir.mkdirs()
+        return targetDir
     }
-    if (!targetDir.exists()) targetDir.mkdirs()
-    return targetDir
-}
 
     private fun sanitizeFileName(raw: String): String {
         return raw.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").take(65)
             .ifBlank { "Velo_Media_${System.currentTimeMillis()}" }
-    }
-
-    private fun formatSpeed(bytesPerSec: Double): String {
-        return when {
-            bytesPerSec >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
-            bytesPerSec >= 1024 -> String.format(Locale.US, "%.0f KB/s", bytesPerSec / 1024.0)
-            else -> "Fast Stream"
-        }
     }
 
     private fun extractSpeedFromLine(line: String): String {
