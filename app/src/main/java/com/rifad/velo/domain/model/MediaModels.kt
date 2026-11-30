@@ -5,10 +5,10 @@ enum class MediaCategory {
 }
 
 enum class VideoCodecPreference(val id: String, val label: String, val ytdlpSort: String) {
-    AUTO("auto", "Auto (Best)", ""),
-    AV1("av1", "AV1 (8K/4K)", "vcodec:av01"),
+    H264("h264", "H.264 (AVC)", "vcodec:h264"),
     VP9("vp9", "VP9 (4K HDR)", "vcodec:vp9"),
-    H264("h264", "H.264 (AVC)", "vcodec:h264")
+    AV1("av1", "AV1 (8K/4K)", "vcodec:av01"),
+    AUTO("auto", "Auto (Best)", "")
 }
 
 enum class VideoContainer(val ext: String, val label: String) {
