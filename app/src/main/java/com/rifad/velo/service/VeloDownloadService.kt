@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import com.rifad.velo.MainActivity
 import com.rifad.velo.R
 import com.rifad.velo.VeloApplication
+import com.rifad.velo.domain.model.DownloadStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,13 +28,15 @@ class VeloDownloadService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var observerJob: Job? = null
+    private var completedObserverJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var lastNotifiedCompletedId: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        createNotificationChannels()
         acquireWakeLock()
     }
 
@@ -42,7 +45,7 @@ class VeloDownloadService : Service() {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Velo::BackgroundDownloadLock").apply {
                 setReferenceCounted(false)
-                acquire(60 * 60 * 1000L) // Up to 1 hour continuous lock while active
+                acquire(60 * 60 * 1000L)
             }
         }
     }
@@ -59,7 +62,7 @@ class VeloDownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val initialNotification = buildProgressNotification(
             title = "Velo Background Engine",
-            content = "Downloading in background...",
+            content = "Preparing download...",
             progress = 0,
             indeterminate = true
         )
@@ -74,43 +77,89 @@ class VeloDownloadService : Service() {
             startForeground(NOTIFICATION_ID, initialNotification)
         }
 
-        startObservingActiveTasks()
+        startObservingTasks()
         return START_STICKY
     }
 
-    private fun startObservingActiveTasks() {
-        if (observerJob?.isActive == true) return
+    private fun startObservingTasks() {
         val repo = (application as VeloApplication).repository
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        observerJob = serviceScope.launch {
-            repo.activeTasks.collectLatest { tasks ->
-                if (tasks.isEmpty()) {
-                    releaseWakeLock()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                } else {
-                    val primary = tasks.first()
-                    val percent = (primary.progress * 100).toInt().coerceIn(0, 100)
-                    val header = if (tasks.size > 1) {
-                        "${primary.title} (+${tasks.size - 1} in queue)"
-                    } else {
-                        primary.title
+        if (completedObserverJob?.isActive != true) {
+            lastNotifiedCompletedId = repo.completedTasks.value.firstOrNull()?.id
+            completedObserverJob = serviceScope.launch {
+                repo.completedTasks.collectLatest { completedList ->
+                    val latest = completedList.firstOrNull()
+                    if (latest != null && latest.id != lastNotifiedCompletedId) {
+                        lastNotifiedCompletedId = latest.id
+                        showCompletedNotification(manager, latest.title, latest.formatBadge)
                     }
-                    val statusText = "${primary.speedText} • $percent%"
-
-                    manager.notify(
-                        NOTIFICATION_ID,
-                        buildProgressNotification(
-                            title = header,
-                            content = statusText,
-                            progress = percent,
-                            indeterminate = percent <= 2
-                        )
-                    )
                 }
             }
         }
+
+        if (observerJob?.isActive != true) {
+            observerJob = serviceScope.launch {
+                repo.activeTasks.collectLatest { tasks ->
+                    if (tasks.isEmpty()) {
+                        releaseWakeLock()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    } else {
+                        val primary = tasks.first()
+                        val percent = (primary.progress * 100).toInt().coerceIn(0, 100)
+                        val header = if (tasks.size > 1) {
+                            "${primary.title} (+${tasks.size - 1} in queue)"
+                        } else {
+                            primary.title
+                        }
+                        val statusText = when (primary.status) {
+                            DownloadStatus.CONVERTING_FFMPEG -> "Merging & Converting (FFmpeg)... 99%"
+                            DownloadStatus.QUEUED -> primary.speedText
+                            DownloadStatus.PAUSED -> "Paused • $percent%"
+                            else -> "${primary.speedText} • $percent%"
+                        }
+
+                        manager.notify(
+                            NOTIFICATION_ID,
+                            buildProgressNotification(
+                                title = header,
+                                content = statusText,
+                                progress = if (primary.status == DownloadStatus.CONVERTING_FFMPEG) 99 else percent,
+                                indeterminate = primary.status == DownloadStatus.CONVERTING_FFMPEG || percent <= 2
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showCompletedNotification(
+        manager: NotificationManager,
+        title: String,
+        badge: String
+    ) {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            1,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val doneNotif = NotificationCompat.Builder(this, COMPLETED_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Download Completed ✓")
+            .setContentText("$title ($badge)")
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+
+        manager.notify(COMPLETED_NOTIFICATION_ID + (System.currentTimeMillis() % 1000).toInt(), doneNotif)
     }
 
     private fun buildProgressNotification(
@@ -141,18 +190,28 @@ class VeloDownloadService : Service() {
             .build()
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val activeChannel = NotificationChannel(
                 CHANNEL_ID,
                 "Active Downloads",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Shows live download progress in the background"
+                description = "Shows live download & FFmpeg conversion progress"
                 setShowBadge(false)
             }
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(channel)
+            manager.createNotificationChannel(activeChannel)
+
+            val doneChannel = NotificationChannel(
+                COMPLETED_CHANNEL_ID,
+                "Completed Downloads",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notifies when a video or audio finishes downloading"
+            }
+            manager.createNotificationChannel(doneChannel)
         }
     }
 
@@ -164,7 +223,9 @@ class VeloDownloadService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "velo_downloads_channel"
+        private const val COMPLETED_CHANNEL_ID = "velo_completed_channel"
         private const val NOTIFICATION_ID = 4001
+        private const val COMPLETED_NOTIFICATION_ID = 5000
 
         fun start(context: Context) {
             val intent = Intent(context, VeloDownloadService::class.java)
