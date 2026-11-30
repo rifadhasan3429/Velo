@@ -28,64 +28,69 @@ class DirectSocialExtractor {
         runCatching {
             val lower = url.lowercase()
             when {
-                lower.contains("instagram.com") -> extractInstagramNoLogin(url)
+                lower.contains("instagram.com") -> extractInstagramCloud(url)
                 lower.contains("tiktok.com") -> extractTikTokNoWatermark(url)
                 else -> extractFacebookDirect(url)
             }
         }
     }
 
-    private fun extractInstagramNoLogin(url: String): MediaMetadata {
+    private fun extractInstagramCloud(url: String): MediaMetadata {
+        // 1. Try Cobalt public API first (bypasses mobile IP rate-limit completely)
+        val cobaltStream = runCatching {
+            val apiUrl = "https://" + "api.cobalt.tools" + "/"
+            val payload = JSONObject().apply {
+                put("url", url)
+                put("videoQuality", "1080")
+            }
+            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+            }
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val streamUrl = json.optString("url")
+            if (streamUrl.startsWith("http")) streamUrl else null
+        }.getOrNull()
+
+        if (!cobaltStream.isNullOrBlank()) {
+            return buildSocialMetadata(
+                url = url,
+                title = "Instagram Reel HD",
+                platform = "Instagram",
+                thumb = "",
+                directVideoUrl = cobaltStream
+            )
+        }
+
+        // 2. Fallback to Embed HTML parser
         val shortcodeMatcher = Pattern.compile("instagram\\.com/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)")
             .matcher(url)
         val shortcode = if (shortcodeMatcher.find()) shortcodeMatcher.group(1)
-        else throw IllegalStateException("Invalid Instagram post/reel link")
+        else throw IllegalStateException("Invalid Instagram link")
 
-        val embedCandidates = listOf(
-            "https://" + "://instagram.com" + "/p/$shortcode/embed/captioned/",
-            "https://" + "://instagram.com" + "/reel/$shortcode/embed/",
-            "https://" + "://ddinstagram.com" + "/reel/$shortcode/"
-        )
-
-        var foundVideo: String? = null
-        var foundTitle = "Instagram Reel ($shortcode)"
-        var foundThumb = ""
-
-        for (candidate in embedCandidates) {
-            val attempt = runCatching {
-                val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                    instanceFollowRedirects = true
-                    setRequestProperty(
-                        "User-Agent",
-                        "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"
-                    )
-                }
-                val html = conn.inputStream.bufferedReader().use { it.readText() }
-                val vid = extractDirectVideoUrl(html)
-                if (!vid.isNullOrBlank()) {
-                    foundTitle = extractMetaTag(html, "og:title") ?: foundTitle
-                    foundThumb = extractMetaTag(html, "og:image").orEmpty()
-                }
-                vid
-            }.getOrNull()
-
-            if (!attempt.isNullOrBlank()) {
-                foundVideo = attempt
-                break
-            }
+        val embedUrl = "https://" + "://instagram.com" + "/p/$shortcode/embed/captioned/"
+        val conn = (URL(embedUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000
+            readTimeout = 5000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; Discordbot/2.0)")
         }
-
-        val finalVideoUrl = foundVideo
-            ?: throw IllegalStateException("Instagram private post — add cookies in Settings if private")
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
+        val vid = extractDirectVideoUrl(html)
+            ?: throw IllegalStateException("Instagram rate-limited — add cookies in Settings if private")
 
         return buildSocialMetadata(
             url = url,
-            title = foundTitle,
+            title = extractMetaTag(html, "og:title") ?: "Instagram Reel ($shortcode)",
             platform = "Instagram",
-            thumb = foundThumb,
-            directVideoUrl = finalVideoUrl
+            thumb = extractMetaTag(html, "og:image").orEmpty(),
+            directVideoUrl = vid
         )
     }
     private fun extractTikTokNoWatermark(url: String): MediaMetadata {
