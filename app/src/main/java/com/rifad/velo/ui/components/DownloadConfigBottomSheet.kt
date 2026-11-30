@@ -300,6 +300,30 @@ fun DownloadConfigBottomSheet(
                         )
                     }
                 }
+            } else if (selectedTab == MediaCategory.PLAYLIST) {
+                // Batch Quality Strip for Playlist (Pick Video Resolution OR Audio Bitrate)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isButtonPhoneMode) {
+                        items(metadata.audioFormats.take(5)) { aud ->
+                            FilterChipPill(
+                                label = "${aud.bitrateKbps}kbps MP3",
+                                selected = selectedAudioFormat?.formatId == aud.formatId,
+                                onClick = { onSelectAudio(aud) }
+                            )
+                        }
+                    } else {
+                        items(metadata.videoFormats) { vid ->
+                            FilterChipPill(
+                                label = "${vid.resolutionLabel} ${selectedVideoContainer.label}",
+                                selected = selectedVideoFormat?.formatId == vid.formatId,
+                                onClick = { onSelectVideo(vid) }
+                            )
+                        }
+                    }
+                }
             }
 
             LazyColumn(
@@ -424,7 +448,9 @@ fun DownloadConfigBottomSheet(
                 val ctaLabel = when {
                     selectedTab == MediaCategory.PLAYLIST -> {
                         val count = metadata.playlistEntries.count { it.isSelected }
-                        "Download $count Items"
+                        val qTag = if (isButtonPhoneMode) "${selectedAudioFormat?.bitrateKbps ?: 32}kbps MP3"
+                        else "${selectedVideoFormat?.resolutionLabel ?: "1080p"} ${selectedVideoContainer.label}"
+                        "Download $count Items ($qTag)"
                     }
                     selectedTab == MediaCategory.AUDIO ->
                         "Download ${selectedAudioFormat?.bitrateKbps ?: 128}kbps ${selectedAudioContainer.label}"
