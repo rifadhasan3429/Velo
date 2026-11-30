@@ -403,18 +403,17 @@ class RealVeloDownloadRepository(
                 } else {
                     addOption("--recode-video", targetExt)
                 }
-            } else {
+                        } else {
                 val aud = request.selectedAudioFormat
                 val bitrate = aud?.bitrateKbps ?: 128
+                val ext = request.customAudioContainer.ext
                 addOption("-f", "bestaudio/best")
                 addOption("-x")
                 addOption("--audio-format", ext)
                 if (ext !in listOf("flac", "wav", "alac")) {
                     addOption("--audio-quality", "${bitrate}K")
                 }
-                if (request.isButtonPhoneMode || bitrate <= 32) {
-                    addOption("--postprocessor-args", "ffmpeg:-ac 1 -ar 22050")
-                }
+
             }
         }
 
