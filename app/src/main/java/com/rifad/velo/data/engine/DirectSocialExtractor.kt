@@ -7,8 +7,10 @@ import com.rifad.velo.domain.model.VideoContainer
 import com.rifad.velo.domain.model.VideoFormatOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.regex.Pattern
 
@@ -24,62 +26,144 @@ class DirectSocialExtractor {
 
     suspend fun extractFast(url: String): Result<MediaMetadata> = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 5000
-                instanceFollowRedirects = true
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-                )
-                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            val lower = url.lowercase()
+            when {
+                lower.contains("instagram.com") -> extractInstagramNoLogin(url)
+                lower.contains("tiktok.com") -> extractTikTokNoWatermark(url)
+                else -> extractFacebookDirect(url)
             }
-
-            val html = conn.inputStream.bufferedReader().use { it.readText() }
-            val title = extractMetaTag(html, "og:title")
-                ?: extractMetaTag(html, "twitter:title")
-                ?: "Social Media Video"
-            val thumb = extractMetaTag(html, "og:image").orEmpty()
-            val videoUrl = extractDirectVideoUrl(html)
-                ?: throw IllegalStateException("Direct stream not exposed in HTML, falling back to yt-dlp")
-
-            val platform = when {
-                url.contains("instagram", ignoreCase = true) -> "Instagram"
-                url.contains("tiktok", ignoreCase = true) -> "TikTok"
-                else -> "Facebook"
-            }
-
-            val videoOptions = listOf(
-                VideoFormatOption("vid_144", "144p", 144, 24, "H.263", VideoContainer.THREE_GP, 2.5, isButtonPhonePreset = true, directStreamUrl = videoUrl),
-                VideoFormatOption("vid_240", "240p", 240, 24, "MPEG-4", VideoContainer.AVI, 4.8, isButtonPhonePreset = true, directStreamUrl = videoUrl),
-                VideoFormatOption("vid_480", "480p SD", 480, 30, "H.264", VideoContainer.MP4, 12.0, directStreamUrl = videoUrl),
-                VideoFormatOption("vid_720", "720p HD", 720, 30, "H.264", VideoContainer.MP4, 24.0, directStreamUrl = videoUrl),
-                VideoFormatOption("vid_1080", "1080p FHD", 1080, 60, "H.264", VideoContainer.MP4, 42.0, directStreamUrl = videoUrl)
-            )
-
-            val audioOptions = listOf(
-                AudioFormatOption("aud_32", 32, "32kbps • Speaker & Keypad", AudioContainer.MP3, 1.2, isButtonPhoneMode = true, directStreamUrl = videoUrl),
-                AudioFormatOption("aud_24", 24, "24kbps • Low-Bitrate Voice", AudioContainer.MP3, 0.9, isButtonPhoneMode = true, directStreamUrl = videoUrl),
-                AudioFormatOption("aud_16", 16, "16kbps • Ultra Data Saver", AudioContainer.MP3, 0.6, isButtonPhoneMode = true, directStreamUrl = videoUrl),
-                AudioFormatOption("aud_64", 64, "64kbps • Clear Voice", AudioContainer.MP3, 2.4, directStreamUrl = videoUrl),
-                AudioFormatOption("aud_128", 128, "128kbps • Standard MP3", AudioContainer.MP3, 4.8, directStreamUrl = videoUrl),
-                AudioFormatOption("aud_320", 320, "320kbps • Extreme MP3", AudioContainer.MP3, 11.5, directStreamUrl = videoUrl)
-            )
-
-            MediaMetadata(
-                id = UUID.randomUUID().toString(),
-                sourceUrl = url,
-                title = decodeHtmlEntities(title).take(90),
-                uploader = platform,
-                durationSeconds = 0L,
-                durationFormatted = "HD Stream",
-                thumbnailUrl = thumb,
-                platformName = platform,
-                isPlaylist = false,
-                videoFormats = videoOptions,
-                audioFormats = audioOptions
-            )
         }
+    }
+
+    private fun extractInstagramNoLogin(url: String): MediaMetadata {
+        val shortcodeMatcher = Pattern.compile("instagram\\.com/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)")
+            .matcher(url)
+        val shortcode = if (shortcodeMatcher.find()) shortcodeMatcher.group(1)
+        else throw IllegalStateException("Invalid Instagram post/reel link")
+
+        val embedUrl = "https://" + "://instagram.com" + "/p/$shortcode/embed/captioned/"
+        val conn = (URL(embedUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 6000
+            instanceFollowRedirects = true
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
+            )
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        }
+
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
+        val videoUrl = extractDirectVideoUrl(html)
+            ?: throw IllegalStateException("Instagram private post — add cookies in Settings if private")
+
+        val title = extractMetaTag(html, "og:title") ?: "Instagram Reel ($shortcode)"
+        val thumb = extractMetaTag(html, "og:image").orEmpty()
+
+        return buildSocialMetadata(
+            url = url,
+            title = title,
+            platform = "Instagram",
+            thumb = thumb,
+            directVideoUrl = videoUrl
+        )
+    }
+    private fun extractTikTokNoWatermark(url: String): MediaMetadata {
+        val encoded = URLEncoder.encode(url, "UTF-8")
+        val apiUrl = "https://" + "://tikwm.com" + "/api/?url=$encoded&hd=1"
+        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 6000
+            setRequestProperty("User-Agent", "Mozilla/5.0")
+        }
+        val response = conn.inputStream.bufferedReader().use { it.readText() }
+        val root = JSONObject(response)
+        val data = root.optJSONObject("data")
+            ?: throw IllegalStateException("TikTok stream unavailable")
+
+        val playUrl = data.optString("hdplay").ifBlank { data.optString("play") }
+        if (!playUrl.startsWith("http")) {
+            throw IllegalStateException("TikTok video URL missing")
+        }
+
+        val title = data.optString("title", "TikTok Video").ifBlank { "TikTok Video" }
+        val thumb = data.optString("cover", "")
+
+        return buildSocialMetadata(
+            url = url,
+            title = title,
+            platform = "TikTok",
+            thumb = thumb,
+            directVideoUrl = playUrl
+        )
+    }
+
+    private fun extractFacebookDirect(url: String): MediaMetadata {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000
+            readTimeout = 5000
+            instanceFollowRedirects = true
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            )
+            setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        }
+
+        val html = conn.inputStream.bufferedReader().use { it.readText() }
+        val title = extractMetaTag(html, "og:title")
+            ?: extractMetaTag(html, "twitter:title")
+            ?: "Facebook Video"
+        val thumb = extractMetaTag(html, "og:image").orEmpty()
+        val videoUrl = extractDirectVideoUrl(html)
+            ?: throw IllegalStateException("Direct stream not exposed in HTML, falling back to yt-dlp")
+
+        return buildSocialMetadata(
+            url = url,
+            title = title,
+            platform = "Facebook",
+            thumb = thumb,
+            directVideoUrl = videoUrl
+        )
+    }
+
+    private fun buildSocialMetadata(
+        url: String,
+        title: String,
+        platform: String,
+        thumb: String,
+        directVideoUrl: String
+    ): MediaMetadata {
+        val videoOptions = listOf(
+            VideoFormatOption("vid_144", "144p", 144, 24, "H.263", VideoContainer.THREE_GP, 2.5, isButtonPhonePreset = true, directStreamUrl = directVideoUrl),
+            VideoFormatOption("vid_240", "240p", 240, 24, "MPEG-4", VideoContainer.AVI, 4.8, isButtonPhonePreset = true, directStreamUrl = directVideoUrl),
+            VideoFormatOption("vid_480", "480p SD", 480, 30, "H.264", VideoContainer.MP4, 12.0, directStreamUrl = directVideoUrl),
+            VideoFormatOption("vid_720", "720p HD", 720, 30, "H.264", VideoContainer.MP4, 24.0, directStreamUrl = directVideoUrl),
+            VideoFormatOption("vid_1080", "1080p FHD", 1080, 60, "H.264", VideoContainer.MP4, 42.0, directStreamUrl = directVideoUrl)
+        )
+
+        val audioOptions = listOf(
+            AudioFormatOption("aud_32", 32, "32kbps • Speaker & Keypad", AudioContainer.MP3, 1.2, isButtonPhoneMode = true, directStreamUrl = directVideoUrl),
+            AudioFormatOption("aud_24", 24, "24kbps • Low-Bitrate Voice", AudioContainer.MP3, 0.9, isButtonPhoneMode = true, directStreamUrl = directVideoUrl),
+            AudioFormatOption("aud_16", 16, "16kbps • Ultra Data Saver", AudioContainer.MP3, 0.6, isButtonPhoneMode = true, directStreamUrl = directVideoUrl),
+            AudioFormatOption("aud_64", 64, "64kbps • Clear Voice", AudioContainer.MP3, 2.4, directStreamUrl = directVideoUrl),
+            AudioFormatOption("aud_128", 128, "128kbps • Standard MP3", AudioContainer.MP3, 4.8, directStreamUrl = directVideoUrl),
+            AudioFormatOption("aud_320", 320, "320kbps • Extreme MP3", AudioContainer.MP3, 11.5, directStreamUrl = directVideoUrl)
+        )
+
+        return MediaMetadata(
+            id = UUID.randomUUID().toString(),
+            sourceUrl = url,
+            title = decodeHtmlEntities(title).take(90),
+            uploader = platform,
+            durationSeconds = 0L,
+            durationFormatted = "HD Stream",
+            thumbnailUrl = thumb,
+            platformName = platform,
+            isPlaylist = false,
+            videoFormats = videoOptions,
+            audioFormats = audioOptions
+        )
     }
 
     private fun extractMetaTag(html: String, property: String): String? {
@@ -101,11 +185,11 @@ class DirectSocialExtractor {
         }
 
         val patterns = listOf(
+            "\"video_url\"\\s*:\\s*\"([^\"]+)\"",
             "\"browser_native_hd_url\"\\s*:\\s*\"([^\"]+)\"",
             "\"browser_native_sd_url\"\\s*:\\s*\"([^\"]+)\"",
             "\"playable_url_quality_hd\"\\s*:\\s*\"([^\"]+)\"",
-            "\"playable_url\"\\s*:\\s*\"([^\"]+)\"",
-            "\"video_url\"\\s*:\\s*\"([^\"]+)\""
+            "\"playable_url\"\\s*:\\s*\"([^\"]+)\""
         )
 
         for (regex in patterns) {
