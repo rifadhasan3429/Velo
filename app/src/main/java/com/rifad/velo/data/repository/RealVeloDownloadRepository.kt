@@ -162,8 +162,8 @@ class RealVeloDownloadRepository(
         initialTask: DownloadTask,
         isVideo: Boolean
     ) {
-        val baseDir = getVeloOutputDirectory(request.playlistFolderName)
         val safeTitle = sanitizeFileName(request.title)
+        val baseDir = getVeloOutputDirectory(isVideo = isVideo, subFolder = request.playlistFolderName)
 
         val cachedDirectUrl = if (isVideo && request.customVideoCodec == VideoCodecPreference.AUTO) {
             request.selectedVideoFormat?.directStreamUrl
@@ -570,13 +570,17 @@ class RealVeloDownloadRepository(
             outputPath
         }
     }
-
-    private fun getVeloOutputDirectory(subFolder: String?): File {
-        val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val veloDir = if (!subFolder.isNullOrBlank()) File(File(downloadsRoot, "Velo"), sanitizeFileName(subFolder)) else File(downloadsRoot, "Velo")
-        if (!veloDir.exists()) veloDir.mkdirs()
-        return veloDir
+private fun getVeloOutputDirectory(isVideo: Boolean, subFolder: String?): File {
+    val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    val mediaTypeDir = File(File(downloadsRoot, "Velo"), if (isVideo) "Video" else "Audio")
+    val targetDir = if (!subFolder.isNullOrBlank()) {
+        File(mediaTypeDir, sanitizeFileName(subFolder))
+    } else {
+        mediaTypeDir
     }
+    if (!targetDir.exists()) targetDir.mkdirs()
+    return targetDir
+}
 
     private fun sanitizeFileName(raw: String): String {
         return raw.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").take(65)
