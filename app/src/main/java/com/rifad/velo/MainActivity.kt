@@ -1,6 +1,7 @@
 package com.rifad.velo
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
@@ -15,9 +16,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
@@ -36,19 +39,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.rifad.velo.domain.model.DownloadTask
 import com.rifad.velo.service.VeloDownloadService
 import com.rifad.velo.ui.VeloViewModel
 import com.rifad.velo.ui.components.DownloadConfigBottomSheet
+import com.rifad.velo.ui.components.MiniAudioPlayerBar
+import com.rifad.velo.ui.screens.ConverterScreen
 import com.rifad.velo.ui.screens.DownloadsScreen
 import com.rifad.velo.ui.screens.HomeScreen
 import com.rifad.velo.ui.screens.SettingsScreen
 import com.rifad.velo.ui.theme.VeloTheme
+import java.io.File
 class MainActivity : ComponentActivity() {
 
     private val viewModel: VeloViewModel by viewModels()
@@ -112,6 +121,7 @@ fun VeloMainApp(viewModel: VeloViewModel) {
     val completedTasks by viewModel.completedTasks.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedNavIndex by remember { mutableIntStateOf(0) }
+    var playingAudioTask by remember { mutableStateOf<DownloadTask?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -154,38 +164,53 @@ fun VeloMainApp(viewModel: VeloViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp
-            ) {
-                NavigationBarItem(
-                    selected = selectedNavIndex == 0,
-                    onClick = { selectedNavIndex = 0 },
-                    icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
-                    label = { Text("Home") }
-                )
-                NavigationBarItem(
-                    selected = selectedNavIndex == 1,
-                    onClick = { selectedNavIndex = 1 },
-                    icon = {
-                        BadgedBox(
-                            badge = {
-                                if (activeTasks.isNotEmpty()) {
-                                    Badge { Text("${activeTasks.size}") }
+            Column {
+                val activeAudio = playingAudioTask
+                if (activeAudio != null) {
+                    MiniAudioPlayerBar(
+                        task = activeAudio,
+                        onClose = { playingAudioTask = null }
+                    )
+                }
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp
+                ) {
+                    NavigationBarItem(
+                        selected = selectedNavIndex == 0,
+                        onClick = { selectedNavIndex = 0 },
+                        icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
+                        label = { Text("Home") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedNavIndex == 1,
+                        onClick = { selectedNavIndex = 1 },
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (activeTasks.isNotEmpty()) {
+                                        Badge { Text("${activeTasks.size}") }
+                                    }
                                 }
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = "Downloads")
                             }
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = "Downloads")
-                        }
-                    },
-                    label = { Text("Downloads") }
-                )
-                NavigationBarItem(
-                    selected = selectedNavIndex == 2,
-                    onClick = { selectedNavIndex = 2 },
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
-                    label = { Text("Settings") }
-                )
+                        },
+                        label = { Text("Downloads") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedNavIndex == 2,
+                        onClick = { selectedNavIndex = 2 },
+                        icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Converter") },
+                        label = { Text("Converter") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedNavIndex == 3,
+                        onClick = { selectedNavIndex = 3 },
+                        icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
+                        label = { Text("Settings") }
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -196,7 +221,10 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                 onUrlChanged = viewModel::onUrlChanged,
                 onClearUrl = viewModel::clearUrl,
                 onFetchClick = viewModel::fetchMediaInfo,
-                onQuickPlayRecent = { selectedNavIndex = 1 },
+                onQuickPlayRecent = { task ->
+                    if (task.isVideo) openVideoInRinoxOrDefault(context, task)
+                    else playingAudioTask = task
+                },
                 modifier = Modifier.padding(innerPadding)
             )
             1 -> DownloadsScreen(
@@ -206,20 +234,28 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                 onResumeTask = viewModel::resumeTask,
                 onCancelTask = viewModel::cancelTask,
                 onCancelMultipleTasks = viewModel::cancelMultipleTasks,
-                onRemoveCompleted = viewModel::removeCompletedTask,
-                onRemoveMultipleCompleted = viewModel::removeMultipleCompletedTasks,
+                onRemoveCompleted = { id ->
+                    if (playingAudioTask?.id == id) playingAudioTask = null
+                    viewModel.removeCompletedTask(id)
+                },
+                onRemoveMultipleCompleted = { ids ->
+                    if (playingAudioTask?.id in ids) playingAudioTask = null
+                    viewModel.removeMultipleCompletedTasks(ids)
+                },
                 onRenameCompleted = viewModel::renameCompletedTask,
                 onPlayMedia = { task ->
-                    Toast.makeText(
-                        context,
-                        if (task.isVideo) "Opening ${task.title}..."
-                        else "Playing ${task.title}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (task.isVideo) {
+                        openVideoInRinoxOrDefault(context, task)
+                    } else {
+                        playingAudioTask = task
+                    }
                 },
                 modifier = Modifier.padding(innerPadding)
             )
-            2 -> SettingsScreen(
+            2 -> ConverterScreen(
+                modifier = Modifier.padding(innerPadding)
+            )
+            3 -> SettingsScreen(
                 settings = uiState.settings,
                 onThemeModeChange = viewModel::updateThemeMode,
                 onDynamicColorChange = viewModel::updateDynamicColor,
@@ -256,5 +292,34 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                 onDismiss = viewModel::dismissBottomSheet
             )
         }
+    }
+}
+
+private fun openVideoInRinoxOrDefault(context: Context, task: DownloadTask) {
+    val path = task.outputFilePath
+    if (path.isNullOrBlank() || !File(path).exists()) {
+        Toast.makeText(context, "File not found on storage", Toast.LENGTH_SHORT).show()
+        return
+    }
+    runCatching {
+        val file = File(path)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val rinoxIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/*")
+            setPackage("com.rinox.videoplayer")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val pm = context.packageManager
+        if (rinoxIntent.resolveActivity(pm) != null) {
+            context.startActivity(rinoxIntent)
+        } else {
+            val genericIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "video/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(genericIntent, "Play Video With"))
+        }
+    }.onFailure {
+        Toast.makeText(context, "Unable to launch player", Toast.LENGTH_SHORT).show()
     }
 }
