@@ -32,7 +32,7 @@ data class VeloUiState(
     val selectedVideoFormat: VideoFormatOption? = null,
     val selectedAudioFormat: AudioFormatOption? = null,
     val selectedVideoContainer: VideoContainer = VideoContainer.MP4,
-    val selectedVideoCodec: VideoCodecPreference = VideoCodecPreference.AUTO,
+    val selectedVideoCodec: VideoCodecPreference = VideoCodecPreference.H264,
     val selectedAudioContainer: AudioContainer = AudioContainer.MP3,
     val settings: AppSettings = AppSettings(),
     val statusBannerMessage: String? = null
@@ -109,7 +109,7 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
                         selectedVideoFormat = defaultVideo,
                         selectedAudioFormat = defaultAudio,
                         selectedVideoContainer = defaultVideo?.container ?: VideoContainer.MP4,
-                        selectedVideoCodec = VideoCodecPreference.AUTO,
+                        selectedVideoCodec = VideoCodecPreference.H264,
                         selectedAudioContainer = defaultAudio?.container ?: AudioContainer.MP3
                     )
                 }
@@ -232,7 +232,7 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         fetchedMetadata = null,
                         urlInput = "",
-                        statusBannerMessage = "Download started!"
+                        statusBannerMessage = "Download started in background!"
                     )
                 }
             }
@@ -270,6 +270,16 @@ class VeloViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateAutoClipboard(enabled: Boolean) {
         _uiState.update { it.copy(settings = it.settings.copy(autoClipboardDetect = enabled)) }
+    }
+
+    fun updateWifiMaxConcurrent(limit: Int) {
+        repo.updateConcurrencyLimits(wifiLimit = limit, dataLimit = _uiState.value.settings.mobileDataMaxConcurrent)
+        _uiState.update { it.copy(settings = it.settings.copy(wifiMaxConcurrent = limit)) }
+    }
+
+    fun updateMobileDataMaxConcurrent(limit: Int) {
+        repo.updateConcurrencyLimits(wifiLimit = _uiState.value.settings.wifiMaxConcurrent, dataLimit = limit)
+        _uiState.update { it.copy(settings = it.settings.copy(mobileDataMaxConcurrent = limit)) }
     }
 
     fun clearBannerMessage() {
