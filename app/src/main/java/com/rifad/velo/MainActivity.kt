@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
@@ -52,7 +51,6 @@ import com.rifad.velo.service.VeloDownloadService
 import com.rifad.velo.ui.VeloViewModel
 import com.rifad.velo.ui.components.DownloadConfigBottomSheet
 import com.rifad.velo.ui.components.MiniAudioPlayerBar
-import com.rifad.velo.ui.screens.ConverterScreen
 import com.rifad.velo.ui.screens.DownloadsScreen
 import com.rifad.velo.ui.screens.HomeScreen
 import com.rifad.velo.ui.screens.SettingsScreen
@@ -201,12 +199,6 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                     NavigationBarItem(
                         selected = selectedNavIndex == 2,
                         onClick = { selectedNavIndex = 2 },
-                        icon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Converter") },
-                        label = { Text("Converter") }
-                    )
-                    NavigationBarItem(
-                        selected = selectedNavIndex == 3,
-                        onClick = { selectedNavIndex = 3 },
                         icon = { Icon(Icons.Rounded.Settings, contentDescription = "Settings") },
                         label = { Text("Settings") }
                     )
@@ -252,10 +244,7 @@ fun VeloMainApp(viewModel: VeloViewModel) {
                 },
                 modifier = Modifier.padding(innerPadding)
             )
-            2 -> ConverterScreen(
-                modifier = Modifier.padding(innerPadding)
-            )
-            3 -> SettingsScreen(
+            2 -> SettingsScreen(
                 settings = uiState.settings,
                 onThemeModeChange = viewModel::updateThemeMode,
                 onDynamicColorChange = viewModel::updateDynamicColor,
