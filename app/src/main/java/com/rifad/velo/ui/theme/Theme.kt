@@ -1,5 +1,6 @@
 package com.rifad.velo.ui.theme
 
+import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -8,8 +9,11 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.rifad.velo.domain.model.AppThemeMode
 
 private val VeloAmoledDarkScheme = darkColorScheme(
@@ -79,6 +83,7 @@ fun VeloTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val systemDark = isSystemInDarkTheme()
 
     val isDark = when (themeMode) {
@@ -95,6 +100,18 @@ fun VeloTheme(
         themeMode == AppThemeMode.CLEAN_LIGHT -> VeloLightScheme
         themeMode == AppThemeMode.SYSTEM -> if (systemDark) VeloAmoledDarkScheme else VeloLightScheme
         else -> VeloAmoledDarkScheme
+    }
+
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                // Dark icons on Light/White theme, Light icons on AMOLED/Dark theme
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
+            }
+        }
     }
 
     MaterialTheme(
