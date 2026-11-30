@@ -406,7 +406,6 @@ class RealVeloDownloadRepository(
             } else {
                 val aud = request.selectedAudioFormat
                 val bitrate = aud?.bitrateKbps ?: 128
-                val ext = aud?.customAudioContainer?.ext ?: request.customAudioContainer.ext
                 addOption("-f", "bestaudio/best")
                 addOption("-x")
                 addOption("--audio-format", ext)
