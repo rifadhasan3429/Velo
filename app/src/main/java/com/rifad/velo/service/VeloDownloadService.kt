@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.rifad.velo.MainActivity
 import com.rifad.velo.R
@@ -26,18 +27,39 @@ class VeloDownloadService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var observerJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        acquireWakeLock()
+    }
+
+    private fun acquireWakeLock() {
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Velo::BackgroundDownloadLock").apply {
+                setReferenceCounted(false)
+                acquire(60 * 60 * 1000L) // Up to 1 hour continuous lock while active
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+            wakeLock = null
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val initialNotification = buildProgressNotification(
-            title = "Velo Downloader",
-            content = "Preparing background download...",
+            title = "Velo Background Engine",
+            content = "Downloading in background...",
             progress = 0,
             indeterminate = true
         )
@@ -53,7 +75,7 @@ class VeloDownloadService : Service() {
         }
 
         startObservingActiveTasks()
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startObservingActiveTasks() {
@@ -64,13 +86,14 @@ class VeloDownloadService : Service() {
         observerJob = serviceScope.launch {
             repo.activeTasks.collectLatest { tasks ->
                 if (tasks.isEmpty()) {
+                    releaseWakeLock()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
                     val primary = tasks.first()
                     val percent = (primary.progress * 100).toInt().coerceIn(0, 100)
                     val header = if (tasks.size > 1) {
-                        "${primary.title} (+${tasks.size - 1} more)"
+                        "${primary.title} (+${tasks.size - 1} in queue)"
                     } else {
                         primary.title
                     }
@@ -134,6 +157,7 @@ class VeloDownloadService : Service() {
     }
 
     override fun onDestroy() {
+        releaseWakeLock()
         serviceScope.cancel()
         super.onDestroy()
     }
