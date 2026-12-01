@@ -28,83 +28,80 @@ class DirectSocialExtractor {
         runCatching {
             val lower = url.lowercase()
             when {
-                lower.contains("instagram.com") -> extractInstagramNoLogin(url)
+                lower.contains("instagram.com") -> extractInstagramZeroLogin(url)
                 lower.contains("tiktok.com") -> extractTikTokNoWatermark(url)
                 else -> extractFacebookDirect(url)
             }
         }
     }
 
-    private fun extractInstagramNoLogin(rawUrl: String): MediaMetadata {
+    private fun extractInstagramZeroLogin(rawUrl: String): MediaMetadata {
         val cleanUrl = rawUrl.trim().substringBefore("?")
         val shortcodeMatcher = Pattern.compile("instagram\\.com/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)")
             .matcher(cleanUrl)
         val shortcode = if (shortcodeMatcher.find()) shortcodeMatcher.group(1) else "reel"
 
-        // 1. Website-grade Cloud Resolver (bypasses mobile IP rate-limit completely without cookies)
-        val cloudVideoUrl = runCatching {
-            val apiEndpoint = "https://" + "v3.igdownloader.app" + "/api/ajaxSearch"
-            val postBody = "recaptchaToken=&q=" + URLEncoder.encode(cleanUrl, "UTF-8") + "&t=media&lang=en"
-            val conn = (URL(apiEndpoint).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 7000
-                readTimeout = 7000
-                requestMethod = "POST"
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
-            }
-            conn.outputStream.use { it.write(postBody.toByteArray(Charsets.UTF_8)) }
-            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val htmlData = json.optString("data")
-            val linkMatcher = Pattern.compile("href=\"(https?://[^\"]+)\"[^>]*class=\"[^\"]*abutton[^\"]*\"").matcher(htmlData)
-            if (linkMatcher.find()) {
-                decodeHtmlEntities(linkMatcher.group(1) ?: "")
-            } else {
-                val fallbackHref = Pattern.compile("href=\"(https?://[^\"]*(?:cdninstagram|fbcdn|snapcdn)[^\"]+)\"").matcher(htmlData)
-                if (fallbackHref.find()) decodeHtmlEntities(fallbackHref.group(1) ?: "") else null
-            }
-        }.getOrNull()
+        val resolvers = listOf(
+            "https://" + "v3.igdownloader.app" + "/api/ajaxSearch",
+            "https://" + "saveig.app" + "/api/ajaxSearch",
+            "https://" + "snapinsta.app" + "/api/ajaxSearch"
+        )
 
-        if (!cloudVideoUrl.isNullOrBlank() && cloudVideoUrl.startsWith("http")) {
+        var resolvedStream: String? = null
+        for (endpoint in resolvers) {
+            val attempt = runCatching {
+                val postBody = "recaptchaToken=&q=" + URLEncoder.encode(cleanUrl, "UTF-8") + "&t=media&lang=en"
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                }
+                conn.outputStream.use { it.write(postBody.toByteArray(Charsets.UTF_8)) }
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val htmlData = json.optString("data")
+                extractCdnVideoFromHtml(htmlData)
+            }.getOrNull()
+
+            if (!attempt.isNullOrBlank() && attempt.startsWith("http")) {
+                resolvedStream = attempt
+                break
+            }
+        }
+
+        if (!resolvedStream.isNullOrBlank()) {
             return buildSocialMetadata(
                 url = cleanUrl,
                 title = "Instagram Reel ($shortcode)",
                 platform = "Instagram",
                 thumb = "",
-                directVideoUrl = cloudVideoUrl
+                directVideoUrl = resolvedStream
             )
         }
 
-        // 2. Fallback: Official Instagram Web GraphQL endpoint
-        val gqlVideo = runCatching {
-            val gqlUrl = "https://" + "://instagram.com" + "/graphql/query/?query_hash=b3055c01b4b222b8a47dc12b090e4e64&variables=" +
-                URLEncoder.encode("{\"shortcode\":\"$shortcode\"}", "UTF-8")
-            val conn = (URL(gqlUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1")
-                setRequestProperty("X-IG-App-ID", "936619743392459")
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            JSONObject(body).optJSONObject("data")?.optJSONObject("shortcode_media")?.optString("video_url")
-                ?.takeIf { it.startsWith("http") }
-        }.getOrNull()
-
-        if (!gqlVideo.isNullOrBlank()) {
-            return buildSocialMetadata(
-                url = cleanUrl,
-                title = "Instagram Reel ($shortcode)",
-                platform = "Instagram",
-                thumb = "",
-                directVideoUrl = gqlVideo
-            )
-        }
-
-        throw IllegalStateException("Instagram rate-limited — add cookies in Settings if private")
+        throw IllegalStateException("Instagram server busy — retry in a moment")
     }
-    private fun extractTikTokNoWatermark(url: String): MediaMetadata {
-        val encoded = URLEncoder.encode(url, "UTF-8")
+    private fun extractCdnVideoFromHtml(html: String): String? {
+        if (html.isBlank()) return null
+        val btnMatcher = Pattern.compile("href=\"(https?://[^\"]+)\"[^>]*class=\"[^\"]*(?:abutton|download)[^\"]*\"").matcher(html)
+        if (btnMatcher.find()) {
+            val link = decodeHtmlEntities(btnMatcher.group(1) ?: "")
+            if (link.startsWith("http")) return link
+        }
+        val cdnMatcher = Pattern.compile("href=\"(https?://[^\"]*(?:cdninstagram|fbcdn|snapcdn|rapidcdn)[^\"]+)\"").matcher(html)
+        if (cdnMatcher.find()) {
+            val link = decodeHtmlEntities(cdnMatcher.group(1) ?: "")
+            if (link.startsWith("http")) return link
+        }
+        return null
+    }
+
+    private fun extractTikTokNoWatermark(rawUrl: String): MediaMetadata {
+        val cleanUrl = rawUrl.trim().substringBefore("?")
+        val encoded = URLEncoder.encode(cleanUrl, "UTF-8")
         val apiUrl = "https://" + "://tikwm.com" + "/api/?url=$encoded&hd=1"
         val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000
@@ -125,7 +122,7 @@ class DirectSocialExtractor {
         val thumb = data.optString("cover", "")
 
         return buildSocialMetadata(
-            url = url,
+            url = cleanUrl,
             title = title,
             platform = "TikTok",
             thumb = thumb,
@@ -161,7 +158,6 @@ class DirectSocialExtractor {
             directVideoUrl = videoUrl
         )
     }
-
     private fun buildSocialMetadata(
         url: String,
         title: String,
