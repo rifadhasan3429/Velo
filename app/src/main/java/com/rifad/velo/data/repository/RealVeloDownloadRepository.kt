@@ -168,26 +168,13 @@ class RealVeloDownloadRepository(
             return
         }
 
-        val directSocialUrl = if (
-            request.sourceUrl.contains("instagram.com", ignoreCase = true) ||
-            request.sourceUrl.contains("tiktok.com", ignoreCase = true)
-        ) {
-            if (isVideo) request.selectedVideoFormat?.directStreamUrl else request.selectedAudioFormat?.directStreamUrl
-        } else null
-
-        val effectiveRequest = if (!directSocialUrl.isNullOrBlank()) {
-            request.copy(sourceUrl = directSocialUrl)
-        } else {
-            request
-        }
-
-        val isYouTube = effectiveRequest.sourceUrl.contains("youtu", ignoreCase = true)
-        val clientList = if (isYouTube) listOf("android_vr", "tv_embedded", "ios", "default") else listOf("default")
+        val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
+        val clientList = if (isYouTube) listOf("tv_embedded", "ios", "mweb", "default") else listOf("default")
 
         var lastErr = "Stream unavailable"
         for (client in clientList) {
             val attempt = runCatching {
-                runYtDlpDirect(effectiveRequest, baseDir, safeTitle, isVideo, client)
+                runYtDlpDirect(request, baseDir, safeTitle, isVideo, client)
             }
             if (attempt.isSuccess) {
                 markTaskCompleted(initialTask, attempt.getOrNull(), baseDir, safeTitle, isVideo)
@@ -211,6 +198,7 @@ class RealVeloDownloadRepository(
         val ytdlRequest = YoutubeDLRequest(request.sourceUrl).apply {
             addOption("-o", outputTemplate)
             addOption("--no-playlist")
+            addOption("--no-warnings")
             addOption("--no-check-certificates")
             addOption("--no-mtime")
             addOption("--add-metadata")
