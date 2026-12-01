@@ -168,33 +168,38 @@ class RealVeloDownloadRepository(
             return
         }
 
-        val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
-        val clientList = if (isYouTube) listOf("tv_embedded", "ios", "mweb", "default") else listOf("default")
+        val directSocialUrl = if (
+            request.sourceUrl.contains("instagram.com", ignoreCase = true) ||
+            request.sourceUrl.contains("tiktok.com", ignoreCase = true)
+        ) {
+            if (isVideo) request.selectedVideoFormat?.directStreamUrl else request.selectedAudioFormat?.directStreamUrl
+        } else null
 
-        var lastErr = "Stream unavailable"
-        for (client in clientList) {
-            val attempt = runCatching {
-                runYtDlpDirect(request, baseDir, safeTitle, isVideo, client)
-            }
-            if (attempt.isSuccess) {
-                markTaskCompleted(initialTask, attempt.getOrNull(), baseDir, safeTitle, isVideo)
-                return
-            } else {
-                lastErr = attempt.exceptionOrNull()?.message ?: lastErr
-            }
+        val effectiveRequest = if (!directSocialUrl.isNullOrBlank()) {
+            request.copy(sourceUrl = directSocialUrl)
+        } else {
+            request
         }
 
-        markTaskFailed(request.id, lastErr)
+        val attempt = runCatching {
+            runYtDlpDirect(effectiveRequest, baseDir, safeTitle, isVideo)
+        }
+        if (attempt.isSuccess) {
+            markTaskCompleted(initialTask, attempt.getOrNull(), baseDir, safeTitle, isVideo)
+        } else {
+            markTaskFailed(request.id, attempt.exceptionOrNull()?.message ?: "Stream unavailable")
+        }
     }
 
     private fun runYtDlpDirect(
         request: DownloadRequest,
         outputDir: File,
         safeTitle: String,
-        isVideo: Boolean,
-        playerClient: String
+        isVideo: Boolean
     ): File? {
         val outputTemplate = File(outputDir, "$safeTitle.%(ext)s").absolutePath
+        val isYouTube = request.sourceUrl.contains("youtu", ignoreCase = true)
+
         val ytdlRequest = YoutubeDLRequest(request.sourceUrl).apply {
             addOption("-o", outputTemplate)
             addOption("--no-playlist")
@@ -208,8 +213,8 @@ class RealVeloDownloadRepository(
             val cookieFile = File(context.filesDir, "cookies.txt")
             if (cookieFile.exists() && cookieFile.length() > 0L) {
                 addOption("--cookies", cookieFile.absolutePath)
-            } else if (playerClient.isNotBlank() && playerClient != "default") {
-                addOption("--extractor-args", "youtube:player_client=$playerClient")
+            } else if (isYouTube) {
+                addOption("--extractor-args", "youtube:player_client=tv_embedded,android_vr;player_skip=webpage,configs")
             }
 
             if (isVideo) {
